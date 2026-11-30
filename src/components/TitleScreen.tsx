@@ -64,24 +64,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
 
       {/* Main Title Lockup */}
       <div className="relative z-10 max-w-xl my-auto">
-        <div className="flex items-center gap-3 sm:gap-4 mb-3 sm:mb-4">
-          <svg
-            className="w-11 h-11 sm:w-14 sm:h-14 shrink-0"
-            viewBox="0 0 64 64"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            aria-label="ArchiVerse AI Emblem"
-          >
-            <circle cx="32" cy="32" r="28" stroke="#f59e0b" strokeWidth="2" strokeDasharray="6 4" />
-            <circle cx="32" cy="32" r="20" stroke="#38bdf8" strokeWidth="2" />
-            <path d="M32 8L37 27L56 32L37 37L32 56L27 37L8 32L27 27L32 8Z" fill="#0f172a" stroke="#f8fafc" strokeWidth="1.5" />
-            <circle cx="32" cy="32" r="5" fill="#38bdf8" />
-          </svg>
-          <div>
-            <h1 className="font-display text-2xl sm:text-4xl md:text-5xl font-bold tracking-wide text-white leading-none">
+        <div className="mb-3 sm:mb-4">
+          <div className="relative w-full max-w-[330px] sm:max-w-[390px] aspect-[3/2] rounded-xl overflow-hidden border border-amber-400/55 shadow-2xl bg-[#080b12] mb-2.5">
+            <img
+              src="/assets/aistudio/ArchiVerse__Ancient_Futures_Collide_d3eb4a46.png"
+              alt="ArchiVerse - Build Explore Predict"
+              className="w-full h-full object-contain block"
+            />
+          </div>
+          <div className="flex flex-col gap-0.5">
+            <h1 className="font-display text-lg sm:text-2xl font-bold tracking-wide text-white leading-tight">
               ARCHIVERSE <span className="text-amber-400">AI</span>
             </h1>
-            <p className="text-[10px] sm:text-xs md:text-sm tracking-[0.18em] sm:tracking-[0.22em] uppercase text-sky-300 mt-1 font-medium">
+            <p className="text-[10px] sm:text-xs tracking-[0.14em] uppercase text-sky-300 font-medium">
               Parallel Timeline City Builder
             </p>
           </div>
@@ -170,15 +165,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
       </div>
 
-      {/* Control-hint line */}
-      <div className="relative z-10 flex items-center justify-between text-[11px] sm:text-xs text-slate-400 font-mono-num">
+      {/* Control-hint & Creators Footer */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs text-slate-400 font-mono-num">
         <span className="hidden sm:inline">
           Click Place · R Rotate · Drag Orbit · Scroll Zoom · Space Advance Epoch · H Zen HUD · Esc Pause
         </span>
         <span className="sm:hidden">
           Tap Place · Drag Rotate · Pinch Zoom · Smooth Offline Ready
         </span>
-        <span className="hidden md:inline text-slate-500">Enter / Space to Start</span>
+        <span className="text-amber-300/90 font-semibold tracking-wider">
+          Created by EMAN FATIMA &amp; INSHA KHALID
+        </span>
       </div>
     </div>
   );

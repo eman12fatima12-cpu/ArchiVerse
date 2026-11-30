@@ -33,6 +33,9 @@ const TradeMarketModal = lazy(() =>
 const UserDashboardModal = lazy(() =>
   import('./components/UserDashboardModal').then((m) => ({ default: m.UserDashboardModal })),
 );
+const VictoryCreditsModal = lazy(() =>
+  import('./components/VictoryCreditsModal').then((m) => ({ default: m.VictoryCreditsModal })),
+);
 const WorldCompareModal = lazy(() =>
   import('./components/WorldCompareModal').then((m) => ({ default: m.WorldCompareModal })),
 );
@@ -161,7 +164,8 @@ type ActiveModal =
   | 'guide'
   | 'goals'
   | 'trade'
-  | 'dashboard';
+  | 'dashboard'
+  | 'finale';
 
 export default function App() {
   const [worlds, setWorlds] = useState<WorldRecord[]>(loadInitialWorlds);
@@ -196,6 +200,7 @@ export default function App() {
 
   const undoStackRef = useRef<CustomStack<UndoOperation>>(new CustomStack<UndoOperation>());
   const [undoVersion, setUndoVersion] = useState(0);
+  const finaleShownRef = useRef(false);
 
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<CityViewportController | null>(null);
@@ -1387,6 +1392,14 @@ export default function App() {
           : `${newlyCompleted.length} Goals`;
       showNotice(`Goal Complete: ${label} (+${totalCr} cr · +${totalXp} XP)`);
     }
+
+    const totalDoneAfter = progression.completedGoalIds.length + newlyCompleted.length;
+    if (!finaleShownRef.current && totalDoneAfter >= goalsList.length) {
+      finaleShownRef.current = true;
+      window.setTimeout(() => {
+        setActiveModal('finale');
+      }, 900);
+    }
   }, [
     screenMode,
     goalsList,
@@ -1514,6 +1527,7 @@ export default function App() {
             setSaveStatus(null);
             setActiveModal('pause');
           }}
+          onOpenFinale={() => setActiveModal('finale')}
         />
       )}
 
@@ -1579,6 +1593,7 @@ export default function App() {
             xp={progression.xp}
             level={progression.level}
             goals={goalsList}
+            onOpenFinale={() => setActiveModal('finale')}
             onClose={() => setActiveModal('none')}
           />
         )}
@@ -1642,6 +1657,24 @@ export default function App() {
               setSaveStatus('Saved all worlds & timelines to persistent storage.');
             }}
             onOpenWorlds={() => setActiveModal('worlds')}
+            onOpenFinale={() => setActiveModal('finale')}
+            onReturnToTitle={() => {
+              setActiveModal('none');
+              setScreenMode('title');
+            }}
+          />
+        )}
+
+        {activeModal === 'finale' && (
+          <VictoryCreditsModal
+            worldName={activeWorld.name}
+            playerLevel={progression.level}
+            population={activeTimeline.metrics.population}
+            credits={activeTimeline.resources.credits}
+            completedGoals={goalsList.filter((g) => g.done).length}
+            totalGoals={goalsList.length}
+            allGoalsCompleted={goalsList.every((g) => g.done)}
+            onContinue={() => setActiveModal('none')}
             onReturnToTitle={() => {
               setActiveModal('none');
               setScreenMode('title');

@@ -94,6 +94,7 @@ interface GameHUDProps {
   onOpenAiAdvisor: () => void;
   onOpenCompare: () => void;
   onOpenPause: () => void;
+  onOpenFinale: () => void;
 }
 
 export const GameHUD: React.FC<GameHUDProps> = ({
@@ -144,6 +145,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onOpenAiAdvisor,
   onOpenCompare,
   onOpenPause,
+  onOpenFinale,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [buildTab, setBuildTab] = useState<'all' | 'city' | 'farm_trade' | 'landmarks'>('all');
@@ -215,9 +217,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <button
               type="button"
               onClick={onOpenWorlds}
-              className="text-left px-1 hover:opacity-90 cursor-pointer"
+              className="flex items-center gap-1.5 text-left px-1 hover:opacity-90 cursor-pointer"
               title="Open all worlds"
             >
+              <img
+                src="/assets/aistudio/ArchiVerse__Ancient_Futures_Collide_d3eb4a46.png"
+                alt="ArchiVerse"
+                className="w-8 h-[22px] rounded object-contain bg-[#080b12] border border-amber-400/50 shrink-0 hidden sm:block"
+              />
               <div className="flex items-center gap-1.5">
                 <span
                   className="w-2 h-2 rounded-full shrink-0"
@@ -445,6 +452,17 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   ) : (
                     <Volume2 className="w-3.5 h-3.5 text-sky-400" />
                   )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenFinale();
+                    setMenuOpen(false);
+                  }}
+                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-xs text-amber-200 cursor-pointer text-left"
+                >
+                  <Trophy className="w-3.5 h-3.5 text-amber-400" />
+                  <span>End Credits &amp; Finale</span>
                 </button>
                 <div className="pt-1 flex justify-center">
                   <PWAInstallButton compact />

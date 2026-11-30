@@ -1,5 +1,5 @@
 import React from 'react';
-import { Globe2, Home, Play, Save } from 'lucide-react';
+import { Globe2, Home, Play, Save, Trophy } from 'lucide-react';
 
 interface PauseModalProps {
   worldName: string;
@@ -7,6 +7,7 @@ interface PauseModalProps {
   onResume: () => void;
   onSaveNow: () => void;
   onOpenWorlds: () => void;
+  onOpenFinale: () => void;
   onReturnToTitle: () => void;
 }
 
@@ -16,11 +17,20 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   onResume,
   onSaveNow,
   onOpenWorlds,
+  onOpenFinale,
   onReturnToTitle,
 }) => {
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
-      <div className="w-full max-w-sm bg-[#0c1220] border border-slate-700/80 rounded-xl p-6 shadow-2xl space-y-5">
+      <div className="w-full max-w-sm bg-[#0c1220] border border-slate-700/80 rounded-xl p-5 shadow-2xl space-y-4">
+        <div className="w-full aspect-[3/2] rounded-lg overflow-hidden border border-amber-400/45 bg-[#080b12]">
+          <img
+            src="/assets/aistudio/ArchiVerse__Ancient_Futures_Collide_d3eb4a46.png"
+            alt="ArchiVerse Logo"
+            className="w-full h-full object-contain block"
+          />
+        </div>
+
         <div className="text-center">
           <div className="text-[11px] uppercase tracking-[0.2em] text-amber-400 font-semibold">
             Simulation Paused
@@ -29,7 +39,7 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           {saveStatus && <p className="text-xs text-emerald-400 mt-1">{saveStatus}</p>}
         </div>
 
-        <div className="space-y-2.5">
+        <div className="space-y-2">
           <button
             type="button"
             onClick={onResume}
@@ -59,12 +69,25 @@ export const PauseModal: React.FC<PauseModalProps> = ({
 
           <button
             type="button"
+            onClick={onOpenFinale}
+            className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-amber-500/40 text-amber-200 text-sm font-medium cursor-pointer"
+          >
+            <Trophy className="w-4 h-4 text-amber-400" />
+            <span>End Credits &amp; Finale</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onReturnToTitle}
             className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-400 hover:text-slate-200 text-sm cursor-pointer"
           >
             <Home className="w-4 h-4" />
             <span>Return to Title Screen</span>
           </button>
+        </div>
+
+        <div className="pt-2 border-t border-slate-800/80 text-center text-[11px] text-amber-300/90 font-semibold tracking-wider">
+          Created by EMAN FATIMA &amp; INSHA KHALID
         </div>
       </div>
     </div>

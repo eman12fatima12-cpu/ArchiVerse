@@ -19,6 +19,7 @@ interface GoalsModalProps {
   xp: number;
   level: number;
   goals: CityGoalItem[];
+  onOpenFinale: () => void;
   onClose: () => void;
 }
 
@@ -27,6 +28,7 @@ export const GoalsModal: React.FC<GoalsModalProps> = ({
   xp,
   level,
   goals,
+  onOpenFinale,
   onClose,
 }) => {
   const levelIdx = Math.min(level - 1, LEVEL_TITLES.length - 1);
@@ -206,6 +208,20 @@ export const GoalsModal: React.FC<GoalsModalProps> = ({
                 );
               })}
             </div>
+          </div>
+
+          <div className="pt-3 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="text-xs text-amber-300/90 font-semibold tracking-wider">
+              Created by EMAN FATIMA &amp; INSHA KHALID
+            </div>
+            <button
+              type="button"
+              onClick={onOpenFinale}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 text-xs font-semibold cursor-pointer"
+            >
+              <Trophy className="w-3.5 h-3.5" />
+              <span>View End Credits &amp; Finale</span>
+            </button>
           </div>
         </div>
       </div>
