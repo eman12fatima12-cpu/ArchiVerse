@@ -221,9 +221,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               title="Open all worlds"
             >
               <img
-                src="/assets/aistudio/ArchiVerse__Ancient_Futures_Collide_d3eb4a46.png"
+                src={`${import.meta.env.BASE_URL}assets/images/game-icon.webp`}
                 alt="ArchiVerse"
-                className="w-8 h-[22px] rounded object-contain bg-[#080b12] border border-amber-400/50 shrink-0 hidden sm:block"
+                width={24}
+                height={24}
+                loading="eager"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 rounded-md object-cover bg-[#080b12] border border-amber-400/60 shrink-0 hidden sm:block"
               />
               <div className="flex items-center gap-1.5">
                 <span

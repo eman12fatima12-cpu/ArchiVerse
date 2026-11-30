@@ -23,10 +23,15 @@ export const PauseModal: React.FC<PauseModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
       <div className="w-full max-w-sm bg-[#0c1220] border border-slate-700/80 rounded-xl p-5 shadow-2xl space-y-4">
-        <div className="w-full aspect-[3/2] rounded-lg overflow-hidden border border-amber-400/45 bg-[#080b12]">
+        <div className="w-full aspect-video rounded-lg overflow-hidden border border-amber-400/50 bg-[#080b12]">
           <img
-            src="/assets/aistudio/ArchiVerse__Ancient_Futures_Collide_d3eb4a46.png"
-            alt="ArchiVerse Logo"
+            src={`${import.meta.env.BASE_URL}assets/images/game-title-logo.webp`}
+            alt="ArchiVerse 3D Game Logo"
+            width={800}
+            height={450}
+            loading="eager"
+            decoding="async"
+            referrerPolicy="no-referrer"
             className="w-full h-full object-contain block"
           />
         </div>

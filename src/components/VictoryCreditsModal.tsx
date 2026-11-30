@@ -13,7 +13,7 @@ interface VictoryCreditsModalProps {
   onReturnToTitle: () => void;
 }
 
-export const ARCHIVERSE_LOGO_URL = '/assets/aistudio/ArchiVerse__Ancient_Futures_Collide_d3eb4a46.png';
+export const ARCHIVERSE_LOGO_URL = `${import.meta.env.BASE_URL}assets/images/game-title-logo.webp`;
 
 export const VictoryCreditsModal: React.FC<VictoryCreditsModalProps> = ({
   worldName,
@@ -49,11 +49,17 @@ export const VictoryCreditsModal: React.FC<VictoryCreditsModalProps> = ({
 
         {/* Scrollable Body */}
         <div className="p-4 sm:p-6 overflow-y-auto arch-scroll space-y-5">
-          {/* Official ArchiVerse Logo Banner */}
-          <div className="relative w-full max-w-[460px] mx-auto aspect-[3/2] rounded-xl overflow-hidden border border-amber-400/50 shadow-xl bg-[#080b12]">
+          {/* Official ArchiVerse 3D Game Logo */}
+          <div className="relative w-full max-w-[460px] mx-auto aspect-video rounded-xl overflow-hidden border border-amber-400/55 shadow-xl bg-[#080b12]">
             <img
               src={ARCHIVERSE_LOGO_URL}
-              alt="ArchiVerse - Build Explore Predict"
+              alt="ArchiVerse 3D Game Logo"
+              width={800}
+              height={450}
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
+              referrerPolicy="no-referrer"
               className="w-full h-full object-contain block"
             />
           </div>

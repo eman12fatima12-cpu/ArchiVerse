@@ -65,20 +65,38 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* Main Title Lockup */}
       <div className="relative z-10 max-w-xl my-auto">
         <div className="mb-3 sm:mb-4">
-          <div className="relative w-full max-w-[330px] sm:max-w-[390px] aspect-[3/2] rounded-xl overflow-hidden border border-amber-400/55 shadow-2xl bg-[#080b12] mb-2.5">
+          <div className="relative w-full max-w-[340px] sm:max-w-[420px] aspect-video rounded-xl overflow-hidden border border-amber-400/60 shadow-2xl bg-[#080b12] mb-2.5">
             <img
-              src="/assets/aistudio/ArchiVerse__Ancient_Futures_Collide_d3eb4a46.png"
-              alt="ArchiVerse - Build Explore Predict"
+              src={`${import.meta.env.BASE_URL}assets/images/game-title-logo.webp`}
+              alt="ArchiVerse 3D Game Logo"
+              width={800}
+              height={450}
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
+              referrerPolicy="no-referrer"
               className="w-full h-full object-contain block"
             />
           </div>
-          <div className="flex flex-col gap-0.5">
-            <h1 className="font-display text-lg sm:text-2xl font-bold tracking-wide text-white leading-tight">
-              ARCHIVERSE <span className="text-amber-400">AI</span>
-            </h1>
-            <p className="text-[10px] sm:text-xs tracking-[0.14em] uppercase text-sky-300 font-medium">
-              Parallel Timeline City Builder
-            </p>
+          <div className="flex items-center gap-2.5">
+            <img
+              src={`${import.meta.env.BASE_URL}assets/images/game-icon.webp`}
+              alt="ArchiVerse Game Icon"
+              width={40}
+              height={40}
+              loading="eager"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl border border-amber-400/60 shadow-md shrink-0"
+            />
+            <div className="min-w-0">
+              <h1 className="font-display text-lg sm:text-2xl font-bold tracking-wide text-white leading-tight">
+                ARCHIVERSE <span className="text-amber-400">3D</span>
+              </h1>
+              <p className="text-[10px] sm:text-xs tracking-[0.14em] uppercase text-sky-300 font-medium truncate">
+                Parallel Timeline City Builder
+              </p>
+            </div>
           </div>
         </div>
 
