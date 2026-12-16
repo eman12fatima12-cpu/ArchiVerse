@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { ArrowRight, Globe2, Layers, Sparkles } from 'lucide-react';
+import { ArrowRight, Globe2, Layers, Smartphone, Sparkles } from 'lucide-react';
 import { ERA_THEMES } from '../data/presets';
 import { PWAInstallButton } from '../hooks/usePWA';
 import { WorldRecord } from '../types/archiverse';
@@ -7,17 +7,21 @@ import { WorldRecord } from '../types/archiverse';
 interface TitleScreenProps {
   worlds: WorldRecord[];
   activeWorldId: string;
+  screenRotated: boolean;
   onSelectWorld: (id: string) => void;
   onEnterSimulation: () => void;
   onOpenWorldGenerator: () => void;
+  onTogglePhoneRotate: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   worlds,
   activeWorldId,
+  screenRotated,
   onSelectWorld,
   onEnterSimulation,
   onOpenWorldGenerator,
+  onTogglePhoneRotate,
 }) => {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -51,6 +55,19 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </div>
         <div className="flex items-center gap-2">
           <PWAInstallButton compact />
+          <button
+            type="button"
+            onClick={onTogglePhoneRotate}
+            title="Rotate Full Game Screen for Phone / Tablet (Portrait <-> Landscape)"
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+              screenRotated
+                ? 'bg-amber-500 border-amber-400 text-slate-950 font-semibold'
+                : 'bg-slate-950/85 hover:bg-slate-900 border-slate-700/70 text-slate-200'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>{screenRotated ? 'Normal View' : 'Rotate Screen'}</span>
+          </button>
           <button
             type="button"
             onClick={onOpenWorldGenerator}

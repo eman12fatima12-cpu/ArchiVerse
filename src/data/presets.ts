@@ -4,9 +4,92 @@ import {
   LightingMode,
   PlacedEntity,
   TimelineNode,
+  WeatherMode,
+  WeatherProfile,
   WorldEra,
   WorldRecord,
 } from '../types/archiverse';
+
+export const WEATHER_PROFILES: Record<WeatherMode, WeatherProfile> = {
+  clear: {
+    id: 'clear',
+    label: 'Clear Sky',
+    shortLabel: 'Clear',
+    buffSummary: 'Balanced solar & road operations',
+    hazardSummary: 'No weather hazards',
+    creditsBonus: 0,
+    energyBonus: 0,
+    ecoDelta: 0,
+    happyDelta: 0,
+    waterDelta: 0,
+    materialsBonus: 0,
+  },
+  rain: {
+    id: 'rain',
+    label: 'Golden Rain',
+    shortLabel: 'Rain',
+    buffSummary: '+10 Water · +4 Eco · +8 cr & +2 Crops per Farm',
+    hazardSummary: 'Low: Mild road slowdown in heavy zones',
+    creditsBonus: 0,
+    energyBonus: 0,
+    ecoDelta: 4,
+    happyDelta: 0,
+    waterDelta: 10,
+    materialsBonus: 0,
+  },
+  thunderstorm: {
+    id: 'thunderstorm',
+    label: 'Thunderstorm',
+    shortLabel: 'Storm',
+    buffSummary: '+24 MW Wind/Hydro Surge · +18 Water · +8 Eco · +16 cr',
+    hazardSummary: 'Risk: 28% Lightning Surge (-5 Happy / -15 cr if Grid < 85% or Net Power < 25 MW)',
+    creditsBonus: 16,
+    energyBonus: 24,
+    ecoDelta: 8,
+    happyDelta: -3,
+    waterDelta: 18,
+    materialsBonus: 0,
+  },
+  snow: {
+    id: 'snow',
+    label: 'Winter Snowfall',
+    shortLabel: 'Snow',
+    buffSummary: '+2 Happiness · Cozy Seasonal Festival',
+    hazardSummary: 'Low: -4 Water reserve freeze pressure',
+    creditsBonus: 4,
+    energyBonus: 0,
+    ecoDelta: 0,
+    happyDelta: 2,
+    waterDelta: -4,
+    materialsBonus: 0,
+  },
+  aurora: {
+    id: 'aurora',
+    label: 'Aurora Fireflies',
+    shortLabel: 'Aurora',
+    buffSummary: '+6 Eco · +5 Happiness · +14 cr Eco-Tourism',
+    hazardSummary: 'Minimal: Slight solar output ripple',
+    creditsBonus: 14,
+    energyBonus: 0,
+    ecoDelta: 6,
+    happyDelta: 5,
+    waterDelta: 0,
+    materialsBonus: 0,
+  },
+  meteor_shower: {
+    id: 'meteor_shower',
+    label: 'Meteor Shower',
+    shortLabel: 'Meteors',
+    buffSummary: '+32 cr Cosmic Tourism · +10 Materials/cycle · +7 Happiness',
+    hazardSummary: 'Risk: 24% Crater Fragment Hit (-20 cr cleanup unless Nexus or 2+ Transit Hubs shield city)',
+    creditsBonus: 32,
+    energyBonus: 0,
+    ecoDelta: -3,
+    happyDelta: 7,
+    waterDelta: 0,
+    materialsBonus: 10,
+  },
+};
 
 export interface EraTheme {
   id: WorldEra;
@@ -459,17 +542,17 @@ export const ERA_THEME_VARIANTS: Record<WorldEra, EraThemeVariant[]> = {
       era: 'prime_classical',
       swatchHex: '#6366f1',
       overrides: {
-        skyTop: '#0b1426',
-        skyHorizon: '#23324d',
-        fogColor: '#1b2840',
-        fogDensity: 0.0055,
-        sunColor: '#b9cff5',
-        sunIntensity: 0.72,
-        hemiSky: '#566b99',
-        hemiGround: '#242921',
-        terrainColor: '#263623',
-        terrainAccent: '#2b363a',
-        waterColor: '#0c2942',
+        skyTop: '#0d1a38',
+        skyHorizon: '#233b69',
+        fogColor: '#1b3057',
+        fogDensity: 0.0046,
+        sunColor: '#c7dbff',
+        sunIntensity: 0.85,
+        hemiSky: '#5d7ab3',
+        hemiGround: '#242e23',
+        terrainColor: '#253823',
+        terrainAccent: '#28363d',
+        waterColor: '#0e2d4a',
         accentHex: '#f59e0b',
         buildingStone: '#b0a390',
         buildingTrim: '#9e753d',
@@ -571,25 +654,25 @@ export const ERA_THEME_VARIANTS: Record<WorldEra, EraThemeVariant[]> = {
       era: 'neo_cyber',
       swatchHex: '#818cf8',
       overrides: {
-        skyTop: '#070e1f',
-        skyHorizon: '#162442',
-        fogColor: '#13203b',
-        fogDensity: 0.0054,
-        sunColor: '#a8c3f0',
-        sunIntensity: 0.72,
-        hemiSky: '#4b6296',
-        hemiGround: '#1b2433',
-        terrainColor: '#22313b',
-        terrainAccent: '#253142',
-        waterColor: '#09243d',
+        skyTop: '#0b1938',
+        skyHorizon: '#213c70',
+        fogColor: '#1a315e',
+        fogDensity: 0.0044,
+        sunColor: '#b8d4ff',
+        sunIntensity: 0.88,
+        hemiSky: '#5878b5',
+        hemiGround: '#1a2836',
+        terrainColor: '#21362c',
+        terrainAccent: '#233147',
+        waterColor: '#0c2c4d',
         accentHex: '#38bdf8',
         portalColorA: '#38bdf8',
         portalColorB: '#a855f7',
-        buildingStone: '#2c3747',
+        buildingStone: '#2c3c52',
         buildingTrim: '#64748b',
-        buildingGlass: '#38bdf8',
-        buildingEmissive: '#0284c7',
-        buildingRoof: '#1a2330',
+        buildingGlass: '#26466d',
+        buildingEmissive: '#38bdf8',
+        buildingRoof: '#1b2638',
         isNight: true,
       },
     },
@@ -679,18 +762,41 @@ export function resolveEraTheme(
     merged.waterColor = '#1b4761';
     merged.isNight = false;
   } else if (lightingMode === 'night') {
-    merged.skyTop = '#070d1c';
-    merged.skyHorizon = '#15223b';
-    merged.fogColor = '#121d33';
-    merged.fogDensity = 0.0056;
-    merged.sunColor = '#9cb8eb';
-    merged.sunIntensity = 0.68;
-    merged.hemiSky = '#49608c';
-    merged.hemiGround = '#19211d';
-    merged.terrainColor = '#212e21';
-    merged.terrainAccent = '#242d38';
-    merged.waterColor = '#0a2238';
-    merged.isNight = true;
+    if (era === 'neo_cyber') {
+      merged.skyTop = '#0b1938';
+      merged.skyHorizon = '#213c70';
+      merged.fogColor = '#1a315e';
+      merged.fogDensity = 0.0044;
+      merged.sunColor = '#b8d4ff';
+      merged.sunIntensity = 0.88;
+      merged.hemiSky = '#5878b5';
+      merged.hemiGround = '#1a2836';
+      merged.terrainColor = '#21362c';
+      merged.terrainAccent = '#233147';
+      merged.waterColor = '#0c2c4d';
+      merged.accentHex = '#38bdf8';
+      merged.portalColorA = '#38bdf8';
+      merged.portalColorB = '#a855f7';
+      merged.buildingStone = '#2c3c52';
+      merged.buildingTrim = '#64748b';
+      merged.buildingGlass = '#26466d';
+      merged.buildingEmissive = '#38bdf8';
+      merged.buildingRoof = '#1b2638';
+      merged.isNight = true;
+    } else {
+      merged.skyTop = '#0c1a38';
+      merged.skyHorizon = '#223a68';
+      merged.fogColor = '#1a2f56';
+      merged.fogDensity = 0.0046;
+      merged.sunColor = '#bfd6ff';
+      merged.sunIntensity = 0.85;
+      merged.hemiSky = '#546fa6';
+      merged.hemiGround = '#1b261e';
+      merged.terrainColor = '#243624';
+      merged.terrainAccent = '#26323d';
+      merged.waterColor = '#0c2945';
+      merged.isNight = true;
+    }
   }
 
   return merged;

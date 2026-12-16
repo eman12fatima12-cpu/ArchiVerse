@@ -3,12 +3,20 @@ import * as THREE from 'three';
 export interface ProceduralTexturePack {
   windowDay: THREE.CanvasTexture;
   windowNight: THREE.CanvasTexture;
+  windowCyberNight: THREE.CanvasTexture;
+  lampBeamGlow: THREE.CanvasTexture;
+  lampBeamCone: THREE.CanvasTexture;
+  holoBillboardA: THREE.CanvasTexture;
+  holoBillboardB: THREE.CanvasTexture;
+  holoBillboardC: THREE.CanvasTexture;
   brickStone: THREE.CanvasTexture;
   asphalt: THREE.CanvasTexture;
   grassGround: THREE.CanvasTexture;
   sandGround: THREE.CanvasTexture;
   waterRipple: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
+  softParticle: THREE.CanvasTexture;
+  rainSplash: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -18,6 +26,69 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
   return [canvas, ctx];
+}
+
+function makeHoloTexture(
+  title: string,
+  subtitle: string,
+  primaryHex: string,
+  secondaryHex: string,
+  aniso: number,
+  compact: boolean,
+): THREE.CanvasTexture {
+  const w = compact ? 256 : 512;
+  const h = compact ? 128 : 256;
+  const [canvas, ctx] = makeCanvas(w, h);
+  const s = w / 512;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // Sleek dark architectural glass display backing
+  ctx.fillStyle = 'rgba(7, 17, 36, 0.86)';
+  ctx.fillRect(10 * s, 14 * s, w - 20 * s, h - 28 * s);
+
+  // Clean slim top & bottom neon accent trim
+  const barGrad = ctx.createLinearGradient(0, 0, w, 0);
+  barGrad.addColorStop(0, primaryHex);
+  barGrad.addColorStop(0.5, '#e0f2fe');
+  barGrad.addColorStop(1, secondaryHex);
+  ctx.fillStyle = barGrad;
+  ctx.fillRect(10 * s, 14 * s, w - 20 * s, 5 * s);
+  ctx.fillRect(10 * s, h - 19 * s, w - 20 * s, 5 * s);
+
+  ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+  ctx.lineWidth = Math.max(1.5, 2.5 * s);
+  ctx.strokeRect(10 * s, 14 * s, w - 20 * s, h - 28 * s);
+
+  // Minimalist geometric crest icon
+  const cx = 78 * s;
+  const cy = h * 0.5;
+  ctx.strokeStyle = primaryHex;
+  ctx.lineWidth = Math.max(2, 4 * s);
+  ctx.beginPath();
+  ctx.arc(cx, cy, 32 * s, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = secondaryHex;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 10 * s, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Crisp readable display typography
+  ctx.fillStyle = '#f8fafc';
+  ctx.shadowColor = primaryHex;
+  ctx.shadowBlur = 8 * s;
+  ctx.font = `800 ${Math.round(42 * s)}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText(title, 136 * s, 118 * s);
+
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = primaryHex;
+  ctx.font = `700 ${Math.round(22 * s)}px system-ui, -apple-system, sans-serif`;
+  ctx.fillText(subtitle, 138 * s, 158 * s);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = aniso;
+  return tex;
 }
 
 export function createProceduralTextures(
@@ -52,26 +123,108 @@ export function createProceduralTextures(
   windowDay.colorSpace = THREE.SRGBColorSpace;
   windowDay.wrapS = THREE.RepeatWrapping;
   windowDay.wrapT = THREE.RepeatWrapping;
+  windowDay.repeat.set(2, 2);
   windowDay.anisotropy = aniso;
 
-  // 2. Realistic Warm-Lit Night Window Texture
+  // 2. Realistic Warm-Lit Night Window Texture (16x16 crisp architectural grid)
   const [winNightCanvas, winNightCtx] = makeCanvas(256, 256);
-  winNightCtx.fillStyle = '#0f172a';
+  winNightCtx.fillStyle = '#0c1322';
   winNightCtx.fillRect(0, 0, 256, 256);
-  for (let row = 0; row < 8; row += 1) {
-    for (let col = 0; col < 8; col += 1) {
-      const seed = (row * 13 + col * 19) % 9;
-      if (seed < 2) winNightCtx.fillStyle = '#60a5fa';
-      else if (seed < 5) winNightCtx.fillStyle = '#f59e0b';
-      else winNightCtx.fillStyle = '#182235';
-      winNightCtx.fillRect(col * 32 + 5, row * 32 + 6, 22, 19);
+  for (let row = 0; row < 16; row += 1) {
+    for (let col = 0; col < 16; col += 1) {
+      const seed = (row * 17 + col * 31 + row * col * 3) % 13;
+      if (seed < 2) winNightCtx.fillStyle = '#7dd3fc';
+      else if (seed < 5) winNightCtx.fillStyle = '#fbbf24';
+      else if (seed === 5) winNightCtx.fillStyle = '#fde68a';
+      else winNightCtx.fillStyle = '#141e33';
+      winNightCtx.fillRect(col * 16 + 3, row * 16 + 3, 10, 9);
     }
   }
   const windowNight = new THREE.CanvasTexture(winNightCanvas);
   windowNight.colorSpace = THREE.SRGBColorSpace;
   windowNight.wrapS = THREE.RepeatWrapping;
   windowNight.wrapT = THREE.RepeatWrapping;
+  windowNight.repeat.set(2, 2);
   windowNight.anisotropy = aniso;
+
+  // 2B. Sleek Architectural Cyber Night Window Grid (Cohesive sky-blue, ice-white & warm gold office windows)
+  const [winCyberCanvas, winCyberCtx] = makeCanvas(256, 256);
+  winCyberCtx.fillStyle = '#0a1222';
+  winCyberCtx.fillRect(0, 0, 256, 256);
+  for (let row = 0; row < 16; row += 1) {
+    const isBand = row === 4 || row === 12;
+    for (let col = 0; col < 16; col += 1) {
+      const seed = (row * 19 + col * 29 + row * col * 7) % 15;
+      if (isBand) {
+        winCyberCtx.fillStyle = '#38bdf8';
+        winCyberCtx.fillRect(col * 16 + 1, row * 16 + 5, 14, 4);
+        continue;
+      }
+      if (seed < 3) {
+        winCyberCtx.fillStyle = '#7dd3fc'; // Cool interior office blue
+      } else if (seed < 5) {
+        winCyberCtx.fillStyle = '#e0f2fe'; // Crisp bright suite
+      } else if (seed === 5) {
+        winCyberCtx.fillStyle = '#fde68a'; // Warm golden accent window
+      } else {
+        winCyberCtx.fillStyle = '#132038'; // Deep slate glass pane
+      }
+      winCyberCtx.fillRect(col * 16 + 2, row * 16 + 3, 12, 9);
+    }
+  }
+  const windowCyberNight = new THREE.CanvasTexture(winCyberCanvas);
+  windowCyberNight.colorSpace = THREE.SRGBColorSpace;
+  windowCyberNight.wrapS = THREE.RepeatWrapping;
+  windowCyberNight.wrapT = THREE.RepeatWrapping;
+  windowCyberNight.repeat.set(2, 2);
+  windowCyberNight.anisotropy = aniso;
+
+  // 2C. Soft Radial Street Lamp Light Pool Texture
+  const [lampCanvas, lampCtx] = makeCanvas(128, 128);
+  const lampGrad = lampCtx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  lampGrad.addColorStop(0, 'rgba(255, 255, 255, 0.72)');
+  lampGrad.addColorStop(0.4, 'rgba(255, 255, 255, 0.25)');
+  lampGrad.addColorStop(0.75, 'rgba(255, 255, 255, 0.06)');
+  lampGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  lampCtx.fillStyle = lampGrad;
+  lampCtx.fillRect(0, 0, 128, 128);
+  const lampBeamGlow = new THREE.CanvasTexture(lampCanvas);
+
+  // 2D. Subtle Glow Cone Texture (unused for harsh triangles; kept clean for pack compatibility)
+  const [coneCanvas, coneCtx] = makeCanvas(64, 128);
+  const coneGrad = coneCtx.createLinearGradient(0, 0, 0, 128);
+  coneGrad.addColorStop(0, 'rgba(255, 255, 255, 0.35)');
+  coneGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.1)');
+  coneGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  coneCtx.fillStyle = coneGrad;
+  coneCtx.fillRect(0, 0, 64, 128);
+  const lampBeamCone = new THREE.CanvasTexture(coneCanvas);
+
+  // 2E. Sleek Illuminated Architectural Signage for New Era Cities
+  const holoBillboardA = makeHoloTexture(
+    'NEO AETHER',
+    'QUANTUM TOWER',
+    '#38bdf8',
+    '#7dd3fc',
+    aniso,
+    compact,
+  );
+  const holoBillboardB = makeHoloTexture(
+    'AETHER MALL',
+    'NIGHT PLAZA',
+    '#38bdf8',
+    '#fbbf24',
+    aniso,
+    compact,
+  );
+  const holoBillboardC = makeHoloTexture(
+    'MAGLEV BAY',
+    'HYPERLOOP',
+    '#38bdf8',
+    '#34d399',
+    aniso,
+    compact,
+  );
 
   // 3. Weathered Natural Limestone / Masonry Texture
   const [brickCanvas, brickCtx] = makeCanvas(256, 256);
@@ -183,24 +336,63 @@ export function createProceduralTextures(
   shadowCtx.fillRect(0, 0, 128, 128);
   const contactShadow = new THREE.CanvasTexture(shadowCanvas);
 
+  // 9. Soft Radial Particle Texture (Snowflakes, Mist & Fireflies)
+  const [partCanvas, partCtx] = makeCanvas(64, 64);
+  const partGrad = partCtx.createRadialGradient(32, 32, 1, 32, 32, 30);
+  partGrad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  partGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.72)');
+  partGrad.addColorStop(0.75, 'rgba(255, 255, 255, 0.2)');
+  partGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  partCtx.fillStyle = partGrad;
+  partCtx.fillRect(0, 0, 64, 64);
+  const softParticle = new THREE.CanvasTexture(partCanvas);
+
+  // 10. Crisp Raindrop Ground Splash Ring Texture
+  const [splashCanvas, splashCtx] = makeCanvas(64, 64);
+  const splashGrad = splashCtx.createRadialGradient(32, 32, 8, 32, 32, 29);
+  splashGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+  splashGrad.addColorStop(0.55, 'rgba(255, 255, 255, 0.08)');
+  splashGrad.addColorStop(0.78, 'rgba(255, 255, 255, 0.75)');
+  splashGrad.addColorStop(0.92, 'rgba(255, 255, 255, 0.22)');
+  splashGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  splashCtx.fillStyle = splashGrad;
+  splashCtx.fillRect(0, 0, 64, 64);
+  const rainSplash = new THREE.CanvasTexture(splashCanvas);
+
   return {
     windowDay,
     windowNight,
+    windowCyberNight,
+    lampBeamGlow,
+    lampBeamCone,
+    holoBillboardA,
+    holoBillboardB,
+    holoBillboardC,
     brickStone,
     asphalt,
     grassGround,
     sandGround,
     waterRipple,
     contactShadow,
+    softParticle,
+    rainSplash,
     dispose: () => {
       windowDay.dispose();
       windowNight.dispose();
+      windowCyberNight.dispose();
+      lampBeamGlow.dispose();
+      lampBeamCone.dispose();
+      holoBillboardA.dispose();
+      holoBillboardB.dispose();
+      holoBillboardC.dispose();
       brickStone.dispose();
       asphalt.dispose();
       grassGround.dispose();
       sandGround.dispose();
       waterRipple.dispose();
       contactShadow.dispose();
+      softParticle.dispose();
+      rainSplash.dispose();
     },
   };
 }

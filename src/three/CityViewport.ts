@@ -2,7 +2,15 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { coordKey, GRID_SIZE, resolveEraTheme } from '../data/presets';
-import { CameraPreset, LightingMode, PlacedEntity, ToolMode, WorldEra } from '../types/archiverse';
+import {
+  CameraPreset,
+  LightingMode,
+  PlacedEntity,
+  TileSynergyInfo,
+  ToolMode,
+  WeatherMode,
+  WorldEra,
+} from '../types/archiverse';
 import {
   AnimatedPartHandles,
   createBirdGroup,
@@ -30,6 +38,10 @@ export interface CityViewportProps {
   era: WorldEra;
   themeVariant?: string;
   lightingMode: LightingMode;
+  weatherMode?: WeatherMode;
+  atmosphericFog?: boolean;
+  showSynergyOverlay?: boolean;
+  synergyMap?: Record<string, TileSynergyInfo>;
   toolMode: ToolMode;
   placementRotation: number;
   selectedCoord: { gx: number; gz: number } | null;
@@ -40,6 +52,8 @@ export interface CityViewportProps {
   titleMode: boolean;
   showTrains?: boolean;
   showFlyingCars?: boolean;
+  showRoadAgents?: boolean;
+  screenRotationDeg?: 0 | 90 | -90;
   onTileClick: (gx: number, gz: number) => void;
   onTileHover: (coord: { gx: number; gz: number } | null) => void;
 }
@@ -60,12 +74,22 @@ function worldToGrid(wx: number, wz: number): { gx: number; gz: number } | null 
   return { gx, gz };
 }
 
+function lerpAngle(current: number, target: number, alpha: number): number {
+  let diff = target - current;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return current + diff * alpha;
+}
+
 interface VehicleAgent {
   mesh: THREE.Group;
   from: { gx: number; gz: number };
   to: { gx: number; gz: number };
   progress: number;
   speed: number;
+  laneOffset: number;
+  heading: number;
+  pauseTimer: number;
 }
 
 interface DropAnim {
@@ -98,6 +122,8 @@ interface PedestrianAgent {
   speed: number;
   lateralOffset: number;
   phase: number;
+  heading: number;
+  pauseTimer: number;
 }
 
 interface CloudAgent {
@@ -140,6 +166,11 @@ interface BirdAgent {
 // Reusable math objects (zero GC in render loop)
 const _vec3A = new THREE.Vector3();
 const _vec3B = new THREE.Vector3();
+const _synDummy = new THREE.Object3D();
+const _synColor = new THREE.Color();
+const _fogTarget = new THREE.Color();
+const _skyTopTarget = new THREE.Color();
+const _skyBotTarget = new THREE.Color();
 
 export class CityViewportController {
   private container: HTMLElement;
@@ -178,11 +209,49 @@ export class CityViewportController {
   private boatGroup: THREE.Group;
   private wildlifeGroup: THREE.Group;
   private birdGroup: THREE.Group;
-  private hoverHighlight: THREE.Mesh;
+  private hoverHighlight: THREE.Group;
+  private hoverTileMesh: THREE.Mesh;
+  private hoverArrowPivot: THREE.Group;
   private selectHighlight: THREE.Mesh;
+  private synergyTilesMesh: THREE.InstancedMesh;
+  private starPoints: THREE.Points;
+  private moonGroup: THREE.Group;
+  private streetLights: THREE.PointLight[] = [];
+  private weatherPoints: THREE.Points;
+  private weatherPositions: Float32Array;
+  private weatherSeeds: Float32Array;
+  private weatherCount = 0;
+  private rainStreaks: THREE.LineSegments;
+  private rainPositions: Float32Array;
+  private rainState: Float32Array; // [x, y, z, speedFactor] per rain droplet
+  private rainCount = 0;
+  private rainSplashPoints: THREE.Points;
+  private rainSplashPositions: Float32Array;
+  private rainSplashSeeds: Float32Array;
+  private rainSplashCount = 0;
+  private fogMistPoints: THREE.Points;
+  private fogMistPositions: Float32Array;
+  private fogMistSeeds: Float32Array; // [baseY, speedX, speedZ, phase]
+  private fogMistCount = 0;
+  private atmosphericFogEnabled = true;
+  private lightningBolt: THREE.Line;
+  private lightningFlashRemaining = 0;
+  private lightningNextCooldown = 3.2;
+  private baseSunIntensity = 2.35;
+  private activeWeatherSunIntensity = 2.35;
+  private baseHemiIntensity = 0.88;
+  private baseSkyTop = '#1f5b91';
+  private baseSkyHorizon = '#d9e8f5';
+  private baseFogColor = '#d3e3f0';
+  private baseFogDensity = 0.0044;
+  private meteorStreaks: THREE.LineSegments;
+  private meteorPositions: Float32Array;
+  private meteorState: Float32Array; // [x, y, z, vx, vy, vz, len] per meteor
+  private readonly meteorCount = 18;
 
-  private animHandles: AnimatedPartHandles = { rotors: [], portalRings: [], portalCores: [], swings: [] };
+  private animHandles: AnimatedPartHandles = { rotors: [], portalRings: [], portalCores: [], swings: [], holos: [] };
   private dropAnims: DropAnim[] = [];
+  private rotAnims: Array<{ group: THREE.Object3D; targetRotY: number }> = [];
   private vehicles: VehicleAgent[] = [];
   private flyingCars: FlyingCarAgent[] = [];
   private trainCurve: THREE.CatmullRomCurve3 | null = null;
@@ -199,7 +268,7 @@ export class CityViewportController {
   private knownEntityIds = new Set<string>();
   private entityCache = new Map<
     string,
-    { sig: string; group: THREE.Group; handles: AnimatedPartHandles }
+    { sig: string; rot: number; group: THREE.Group; handles: AnimatedPartHandles }
   >();
   private lastRoadSig = '';
   private lastDairyCount = -1;
@@ -218,6 +287,8 @@ export class CityViewportController {
   private targetCamPos = new THREE.Vector3(24, 22, 24);
   private targetCamLook = new THREE.Vector3(0, 0, 0);
   private camTransitionActive = false;
+  private autoTourActive = false;
+  private autoTourAngle = 0.78;
 
   private frameId = 0;
   private disposed = false;
@@ -226,10 +297,17 @@ export class CityViewportController {
   private currentEra: WorldEra = 'prime_classical';
   private currentThemeVariant: string | undefined = undefined;
   private currentLightingMode: LightingMode = 'day';
+  private currentWeatherMode: WeatherMode = 'clear';
+  private currentShowSynergy = false;
   private currentToolMode: ToolMode = 'select';
+  private currentPlacementRotation = 0;
   private currentEntities: PlacedEntity[] = [];
   private showTrains = true;
   private showFlyingCars = false;
+  private showRoadAgents = true;
+  private screenRotationDeg: 0 | 90 | -90 = 0;
+  private activeRotPointers = new Map<number, { x: number; y: number }>();
+  private lastRotPinchDist = 0;
 
   private onTileClickCb: (gx: number, gz: number) => void;
   private onTileHoverCb: (coord: { gx: number; gz: number } | null) => void;
@@ -249,6 +327,8 @@ export class CityViewportController {
     this.titleMode = initialProps.titleMode;
     this.showTrains = initialProps.showTrains ?? true;
     this.showFlyingCars = initialProps.showFlyingCars ?? (initialProps.era === 'neo_cyber');
+    this.showRoadAgents = initialProps.showRoadAgents ?? true;
+    this.screenRotationDeg = initialProps.screenRotationDeg ?? 0;
 
     // Software WebGL guard
     this.isSoftwareGl = (() => {
@@ -317,6 +397,7 @@ export class CityViewportController {
     this.controls.target.set(0, 0, 0);
     this.controls.addEventListener('start', () => {
       this.camTransitionActive = false;
+      this.autoTourActive = false;
     });
 
     this.textures = createProceduralTextures(
@@ -373,6 +454,14 @@ export class CityViewportController {
     this.rimLight = new THREE.DirectionalLight(0x7dd3fc, 0.55);
     this.rimLight.position.set(-24, 16, -26);
     this.scene.add(this.rimLight);
+
+    // Fixed non-shadow PointLight pool for street lamps at night (zero shader recompile on toggle)
+    for (let i = 0; i < 8; i += 1) {
+      const pLight = new THREE.PointLight(0xfde68a, 0, 8.5, 1.4);
+      pLight.castShadow = false;
+      this.scene.add(pLight);
+      this.streetLights.push(pLight);
+    }
 
     // Continuous Realistic Terrain: Ocean, Coastal Harbor Seawall, Beach, Natural Grass Island, Sculpted Mountain Ridges & Conifer Forest
     const waterGeo = new THREE.PlaneGeometry(380, 380);
@@ -530,20 +619,51 @@ export class CityViewportController {
     this.scene.add(this.gridOverlay);
 
     // Hover & Selection tile highlights (polygonOffset prevents Z-fighting)
+    this.hoverHighlight = new THREE.Group();
     const hlGeo = new THREE.PlaneGeometry(TILE_SIZE * 0.94, TILE_SIZE * 0.94);
-    this.hoverHighlight = new THREE.Mesh(
+    this.hoverTileMesh = new THREE.Mesh(
       hlGeo,
       new THREE.MeshBasicMaterial({
         color: 0x10b981,
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.36,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
       }),
     );
-    this.hoverHighlight.rotation.x = -Math.PI / 2;
+    this.hoverTileMesh.rotation.x = -Math.PI / 2;
+    this.hoverHighlight.add(this.hoverTileMesh);
+
+    // Directional arrow showing which way a placed building's front will face
+    this.hoverArrowPivot = new THREE.Group();
+    const arrowShape = new THREE.Shape();
+    arrowShape.moveTo(0, 0.34);
+    arrowShape.lineTo(0.24, 0.02);
+    arrowShape.lineTo(0.09, 0.02);
+    arrowShape.lineTo(0.09, -0.22);
+    arrowShape.lineTo(-0.09, -0.22);
+    arrowShape.lineTo(-0.09, 0.02);
+    arrowShape.lineTo(-0.24, 0.02);
+    arrowShape.closePath();
+    const arrowGeo = new THREE.ShapeGeometry(arrowShape);
+    arrowGeo.rotateX(Math.PI / 2);
+    const arrowMesh = new THREE.Mesh(
+      arrowGeo,
+      new THREE.MeshBasicMaterial({
+        color: 0xfef08a,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+    arrowMesh.position.set(0, 0.025, 0.45);
+    this.hoverArrowPivot.add(arrowMesh);
+    this.hoverArrowPivot.rotation.y = (initialProps.placementRotation * Math.PI) / 2;
+    this.hoverHighlight.add(this.hoverArrowPivot);
+
     this.hoverHighlight.position.y = 0.03;
     this.hoverHighlight.visible = false;
     this.scene.add(this.hoverHighlight);
@@ -593,9 +713,232 @@ export class CityViewportController {
     this.scene.add(this.wildlifeGroup);
     this.scene.add(this.birdGroup);
 
+    // Spatial Synergy Heatmap Overlay (single InstancedMesh over grid tiles)
+    const synGeo = new THREE.PlaneGeometry(TILE_SIZE * 0.9, TILE_SIZE * 0.9);
+    synGeo.rotateX(-Math.PI / 2);
+    const synMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
+    this.synergyTilesMesh = new THREE.InstancedMesh(synGeo, synMat, GRID_SIZE * GRID_SIZE);
+    this.synergyTilesMesh.count = 0;
+    this.synergyTilesMesh.visible = false;
+    this.synergyTilesMesh.frustumCulled = false;
+    this.scene.add(this.synergyTilesMesh);
+
+    // Night Sky Starfield Dome (visible in Night lighting mode)
+    const starCount = 220;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i += 1) {
+      const theta = ((i * 137.5) % 360) * (Math.PI / 180);
+      const phi = Math.acos(0.18 + ((i * 29) % 80) / 100);
+      const r = 148;
+      starPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPos[i * 3 + 1] = r * Math.cos(phi);
+      starPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const starMat = new THREE.PointsMaterial({
+      color: 0xf1f5f9,
+      size: 1.85,
+      sizeAttenuation: false,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    this.starPoints = new THREE.Points(starGeo, starMat);
+    this.starPoints.visible = false;
+    this.scene.add(this.starPoints);
+
+    // Moon Disc & Soft Atmospheric Halo (visible in Night lighting mode)
+    this.moonGroup = new THREE.Group();
+    this.moonGroup.position.set(-48, 52, -46);
+    const moonCore = new THREE.Mesh(
+      new THREE.SphereGeometry(3.4, 24, 18),
+      new THREE.MeshBasicMaterial({
+        color: 0xf8fafc,
+        fog: false,
+      }),
+    );
+    this.moonGroup.add(moonCore);
+    const moonHalo = new THREE.Mesh(
+      new THREE.SphereGeometry(5.6, 20, 14),
+      new THREE.MeshBasicMaterial({
+        color: 0x93c5fd,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+        fog: false,
+      }),
+    );
+    this.moonGroup.add(moonHalo);
+    this.moonGroup.visible = false;
+    this.scene.add(this.moonGroup);
+
+    // Lightweight GPU Atmospheric Weather Particles (Soft Snowflakes / Mist / Aurora Fireflies / Stardust)
+    this.weatherCount = this.isConstrainedDevice ? 300 : 600;
+    this.weatherPositions = new Float32Array(this.weatherCount * 3);
+    this.weatherSeeds = new Float32Array(this.weatherCount);
+    for (let i = 0; i < this.weatherCount; i += 1) {
+      this.weatherPositions[i * 3] = (Math.random() - 0.5) * 48;
+      this.weatherPositions[i * 3 + 1] = Math.random() * 20;
+      this.weatherPositions[i * 3 + 2] = (Math.random() - 0.5) * 48;
+      this.weatherSeeds[i] = Math.random() * Math.PI * 2;
+    }
+    const wGeo = new THREE.BufferGeometry();
+    wGeo.setAttribute('position', new THREE.BufferAttribute(this.weatherPositions, 3));
+    const wMat = new THREE.PointsMaterial({
+      color: 0xf8fafc,
+      map: this.textures.softParticle,
+      size: 0.48,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.88,
+      depthWrite: false,
+    });
+    this.weatherPoints = new THREE.Points(wGeo, wMat);
+    this.weatherPoints.visible = false;
+    this.weatherPoints.frustumCulled = false;
+    this.scene.add(this.weatherPoints);
+
+    // 3D Slanted Falling Rain Droplet Streaks (Rain & Thunderstorm)
+    this.rainCount = this.isConstrainedDevice ? 300 : 600;
+    this.rainPositions = new Float32Array(this.rainCount * 2 * 3);
+    this.rainState = new Float32Array(this.rainCount * 4);
+    for (let i = 0; i < this.rainCount; i += 1) {
+      const sb = i * 4;
+      this.rainState[sb] = (Math.random() - 0.5) * 48;
+      this.rainState[sb + 1] = Math.random() * 22;
+      this.rainState[sb + 2] = (Math.random() - 0.5) * 48;
+      this.rainState[sb + 3] = 0.82 + Math.random() * 0.36;
+    }
+    const rGeo = new THREE.BufferGeometry();
+    rGeo.setAttribute('position', new THREE.BufferAttribute(this.rainPositions, 3));
+    const rMat = new THREE.LineBasicMaterial({
+      color: 0xa5d8ff,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+    });
+    this.rainStreaks = new THREE.LineSegments(rGeo, rMat);
+    this.rainStreaks.visible = false;
+    this.rainStreaks.frustumCulled = false;
+    this.scene.add(this.rainStreaks);
+
+    // Ground & Rooftop Raindrop Splash Ripples
+    this.rainSplashCount = this.isConstrainedDevice ? 90 : 180;
+    this.rainSplashPositions = new Float32Array(this.rainSplashCount * 3);
+    this.rainSplashSeeds = new Float32Array(this.rainSplashCount);
+    for (let i = 0; i < this.rainSplashCount; i += 1) {
+      this.rainSplashPositions[i * 3] = (Math.random() - 0.5) * 40;
+      this.rainSplashPositions[i * 3 + 1] = 0.095;
+      this.rainSplashPositions[i * 3 + 2] = (Math.random() - 0.5) * 40;
+      this.rainSplashSeeds[i] = Math.random();
+    }
+    const rsGeo = new THREE.BufferGeometry();
+    rsGeo.setAttribute('position', new THREE.BufferAttribute(this.rainSplashPositions, 3));
+    const rsMat = new THREE.PointsMaterial({
+      color: 0xcbe7ff,
+      map: this.textures.rainSplash,
+      size: 0.65,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false,
+    });
+    this.rainSplashPoints = new THREE.Points(rsGeo, rsMat);
+    this.rainSplashPoints.visible = false;
+    this.rainSplashPoints.frustumCulled = false;
+    this.scene.add(this.rainSplashPoints);
+
+    // 3D Volumetric Atmospheric Fog / Drifting Mist Layer (Rain, Thunderstorm, Snow, Aurora, Meteor Shower)
+    this.fogMistCount = this.isConstrainedDevice ? 36 : 64;
+    this.fogMistPositions = new Float32Array(this.fogMistCount * 3);
+    this.fogMistSeeds = new Float32Array(this.fogMistCount * 4);
+    for (let i = 0; i < this.fogMistCount; i += 1) {
+      const sb = i * 4;
+      const baseY = 1.0 + Math.random() * 4.2;
+      this.fogMistPositions[i * 3] = (Math.random() - 0.5) * 52;
+      this.fogMistPositions[i * 3 + 1] = baseY;
+      this.fogMistPositions[i * 3 + 2] = (Math.random() - 0.5) * 52;
+      this.fogMistSeeds[sb] = baseY;
+      this.fogMistSeeds[sb + 1] = (Math.random() > 0.5 ? 1 : -1) * (0.42 + Math.random() * 0.55);
+      this.fogMistSeeds[sb + 2] = (Math.random() - 0.5) * 0.45;
+      this.fogMistSeeds[sb + 3] = Math.random() * Math.PI * 2;
+    }
+    const fogGeo = new THREE.BufferGeometry();
+    fogGeo.setAttribute('position', new THREE.BufferAttribute(this.fogMistPositions, 3));
+    const fogMat = new THREE.PointsMaterial({
+      color: 0xbfe3ff,
+      map: this.textures.softParticle,
+      size: 11.5,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+      fog: false,
+    });
+    this.fogMistPoints = new THREE.Points(fogGeo, fogMat);
+    this.fogMistPoints.visible = false;
+    this.fogMistPoints.frustumCulled = false;
+    this.fogMistPoints.renderOrder = 2;
+    this.scene.add(this.fogMistPoints);
+
+    // 3D Thunderstorm Jagged Lightning Bolt (pre-allocated buffer)
+    const boltVerts = new Float32Array(7 * 3);
+    const boltGeo = new THREE.BufferGeometry();
+    boltGeo.setAttribute('position', new THREE.BufferAttribute(boltVerts, 3));
+    const boltMat = new THREE.LineBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.95,
+    });
+    this.lightningBolt = new THREE.Line(boltGeo, boltMat);
+    this.lightningBolt.visible = false;
+    this.lightningBolt.frustumCulled = false;
+    this.scene.add(this.lightningBolt);
+
+    // 3D Meteor Shower Shooting Streaks (pre-allocated LineSegments)
+    this.meteorPositions = new Float32Array(this.meteorCount * 2 * 3);
+    this.meteorState = new Float32Array(this.meteorCount * 6); // x, y, z, vx, vy, vz
+    for (let i = 0; i < this.meteorCount; i += 1) {
+      const base = i * 6;
+      this.meteorState[base] = (Math.random() - 0.5) * 65 + 12;
+      this.meteorState[base + 1] = 22 + Math.random() * 18;
+      this.meteorState[base + 2] = (Math.random() - 0.5) * 65 - 10;
+      const spd = 22 + Math.random() * 16;
+      this.meteorState[base + 3] = -spd * 0.72;
+      this.meteorState[base + 4] = -spd * 0.65;
+      this.meteorState[base + 5] = spd * 0.34;
+    }
+    const meteorGeo = new THREE.BufferGeometry();
+    meteorGeo.setAttribute('position', new THREE.BufferAttribute(this.meteorPositions, 3));
+    const meteorMat = new THREE.LineBasicMaterial({
+      color: 0xfde68a,
+      transparent: true,
+      opacity: 0.92,
+    });
+    this.meteorStreaks = new THREE.LineSegments(meteorGeo, meteorMat);
+    this.meteorStreaks.visible = false;
+    this.meteorStreaks.frustumCulled = false;
+    this.scene.add(this.meteorStreaks);
+
     this.rebuildClouds();
+    this.atmosphericFogEnabled = initialProps.atmosphericFog ?? true;
     this.applyEra(initialProps.era, initialProps.themeVariant, initialProps.lightingMode);
+    this.applyWeather(initialProps.weatherMode ?? 'clear');
     this.syncEntities(initialProps.entities, true);
+    this.syncSynergyOverlay(
+      Boolean(initialProps.showSynergyOverlay),
+      initialProps.entities,
+      initialProps.synergyMap,
+    );
     this.syncRoute(initialProps.routePathKeys);
     this.syncIsolatedBeacons(initialProps.isolatedCoords);
 
@@ -614,8 +957,14 @@ export class CityViewportController {
     dom.addEventListener('pointermove', this.handlePointerMove);
     dom.addEventListener('pointerleave', this.handlePointerLeave);
     window.addEventListener('resize', this.handleResize);
+    window.addEventListener('orientationchange', this.handleOrientationChange);
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
+
+  private handleOrientationChange = (): void => {
+    this.handleResize();
+    window.setTimeout(this.handleResize, 150);
+  };
 
   private handleVisibilityChange = (): void => {
     this.pageHidden = document.hidden;
@@ -635,8 +984,22 @@ export class CityViewportController {
 
   private updateNDC(e: PointerEvent): void {
     const rect = this.renderer.domElement.getBoundingClientRect();
-    this.mouseNDC.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    this.mouseNDC.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    const w = Math.max(1, rect.width);
+    const h = Math.max(1, rect.height);
+    if (this.screenRotationDeg === 90) {
+      const localU = (e.clientY - rect.top) / h;
+      const localV = (rect.right - e.clientX) / w;
+      this.mouseNDC.x = localU * 2 - 1;
+      this.mouseNDC.y = 1 - localV * 2;
+    } else if (this.screenRotationDeg === -90) {
+      const localU = (rect.bottom - e.clientY) / h;
+      const localV = (e.clientX - rect.left) / w;
+      this.mouseNDC.x = localU * 2 - 1;
+      this.mouseNDC.y = 1 - localV * 2;
+    } else {
+      this.mouseNDC.x = ((e.clientX - rect.left) / w) * 2 - 1;
+      this.mouseNDC.y = -((e.clientY - rect.top) / h) * 2 + 1;
+    }
   }
 
   private pickGridCoord(e: PointerEvent): { gx: number; gz: number } | null {
@@ -651,9 +1014,20 @@ export class CityViewportController {
   private handlePointerDown = (e: PointerEvent): void => {
     this.pointerDownPos.x = e.clientX;
     this.pointerDownPos.y = e.clientY;
+    if (this.screenRotationDeg !== 0) {
+      this.activeRotPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.activeRotPointers.size === 2) {
+        const pts = Array.from(this.activeRotPointers.values());
+        this.lastRotPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      }
+    }
   };
 
   private handlePointerUp = (e: PointerEvent): void => {
+    if (this.activeRotPointers.size > 0) {
+      this.activeRotPointers.delete(e.pointerId);
+      this.lastRotPinchDist = 0;
+    }
     if (this.titleMode) return;
     if (e.button !== 0 && e.pointerType !== 'touch') return;
     const dx = e.clientX - this.pointerDownPos.x;
@@ -668,6 +1042,41 @@ export class CityViewportController {
   };
 
   private handlePointerMove = (e: PointerEvent): void => {
+    if (this.screenRotationDeg !== 0 && this.activeRotPointers.has(e.pointerId)) {
+      const prev = this.activeRotPointers.get(e.pointerId)!;
+      const rawDx = e.clientX - prev.x;
+      const rawDy = e.clientY - prev.y;
+      this.activeRotPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (this.activeRotPointers.size === 2) {
+        const pts = Array.from(this.activeRotPointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (this.lastRotPinchDist > 0) {
+          const zoomScale = THREE.MathUtils.clamp(this.lastRotPinchDist / Math.max(1, dist), 0.9, 1.12);
+          _vec3A.copy(this.camera.position).sub(this.controls.target);
+          const nextLen = THREE.MathUtils.clamp(_vec3A.length() * zoomScale, 10, 68);
+          _vec3A.setLength(nextLen);
+          this.camera.position.copy(this.controls.target).add(_vec3A);
+        }
+        this.lastRotPinchDist = dist;
+      } else if (this.activeRotPointers.size === 1) {
+        const sign = this.screenRotationDeg === 90 ? 1 : -1;
+        const localDx = sign * rawDy;
+        const localDy = -sign * rawDx;
+        _vec3A.copy(this.camera.position).sub(this.controls.target);
+        const radius = _vec3A.length();
+        const theta = Math.atan2(_vec3A.x, _vec3A.z) - localDx * 0.0065;
+        let phi = Math.acos(THREE.MathUtils.clamp(_vec3A.y / Math.max(0.01, radius), -1, 1));
+        phi = THREE.MathUtils.clamp(phi - localDy * 0.0055, 0.22, Math.PI / 2.25);
+        this.camera.position.set(
+          this.controls.target.x + radius * Math.sin(phi) * Math.sin(theta),
+          this.controls.target.y + radius * Math.cos(phi),
+          this.controls.target.z + radius * Math.sin(phi) * Math.cos(theta),
+        );
+        this.camera.lookAt(this.controls.target);
+      }
+    }
+
     if (this.titleMode || e.pointerType === 'touch') {
       this.hoverHighlight.visible = false;
       return;
@@ -686,7 +1095,14 @@ export class CityViewportController {
     const [wx, wz] = gridToWorld(coord.gx, coord.gz);
     this.hoverHighlight.position.set(wx, 0.03, wz);
     const occupied = this.currentEntities.some((ent) => ent.gx === coord.gx && ent.gz === coord.gz);
-    const mat = this.hoverHighlight.material as THREE.MeshBasicMaterial;
+    const mat = this.hoverTileMesh.material as THREE.MeshBasicMaterial;
+    const isBuildingTool =
+      this.currentToolMode !== 'select' &&
+      this.currentToolMode !== 'route' &&
+      this.currentToolMode !== 'demolish' &&
+      this.currentToolMode !== 'road';
+    this.hoverArrowPivot.visible = isBuildingTool && !occupied;
+    this.hoverArrowPivot.rotation.y = (this.currentPlacementRotation * Math.PI) / 2;
     if (this.currentToolMode === 'demolish') {
       mat.color.setHex(occupied ? 0xf43f5e : 0x64748b);
     } else if (this.currentToolMode === 'select' || this.currentToolMode === 'route') {
@@ -708,6 +1124,8 @@ export class CityViewportController {
     this.onTileHoverCb = props.onTileHover;
     this.titleMode = props.titleMode;
     this.currentToolMode = props.toolMode;
+    this.currentPlacementRotation = props.placementRotation;
+    this.hoverArrowPivot.rotation.y = (props.placementRotation * Math.PI) / 2;
 
     const nextShowTrains = props.showTrains ?? true;
     if (nextShowTrains !== this.showTrains) {
@@ -721,7 +1139,25 @@ export class CityViewportController {
       this.rebuildFlyingCars();
     }
 
-    // Gentle grid lines when placing buildings, almost invisible during clean scenic viewing
+    const nextShowAgents = props.showRoadAgents ?? true;
+    if (nextShowAgents !== this.showRoadAgents) {
+      this.showRoadAgents = nextShowAgents;
+      this.vehicleGroup.visible = this.showRoadAgents;
+      this.pedestrianGroup.visible = this.showRoadAgents;
+      this.camelGroup.visible = this.showRoadAgents;
+      this.milkmanGroup.visible = this.showRoadAgents;
+    }
+
+    const nextScreenRot = props.screenRotationDeg ?? 0;
+    if (nextScreenRot !== this.screenRotationDeg) {
+      this.screenRotationDeg = nextScreenRot;
+      this.controls.enabled = this.screenRotationDeg === 0;
+      this.activeRotPointers.clear();
+      this.handleResize();
+      window.setTimeout(this.handleResize, 120);
+    }
+
+    // Gentle grid lines when placing buildings, almost invisible during clean scenic viewing (and extra faint at night)
     const showPlacementGrid =
       !this.titleMode &&
       props.toolMode !== 'select' &&
@@ -729,8 +1165,9 @@ export class CityViewportController {
     const gridMats = Array.isArray(this.gridOverlay.material)
       ? this.gridOverlay.material
       : [this.gridOverlay.material];
+    const idleOpacity = props.lightingMode === 'night' ? 0.016 : 0.048;
     for (let i = 0; i < gridMats.length; i += 1) {
-      gridMats[i].opacity = showPlacementGrid ? 0.2 : 0.06;
+      gridMats[i].opacity = showPlacementGrid ? 0.18 : idleOpacity;
     }
 
     if (
@@ -744,12 +1181,55 @@ export class CityViewportController {
       this.syncEntities(props.entities, false);
     }
 
+    const nextWeather = props.weatherMode ?? 'clear';
+    const nextFog = props.atmosphericFog ?? true;
+    if (nextWeather !== this.currentWeatherMode || nextFog !== this.atmosphericFogEnabled) {
+      this.atmosphericFogEnabled = nextFog;
+      this.applyWeather(nextWeather);
+    }
+
+    this.syncSynergyOverlay(
+      Boolean(props.showSynergyOverlay),
+      props.entities,
+      props.synergyMap,
+    );
     this.syncSelection(props.selectedCoord);
     this.syncRoute(props.routePathKeys);
     this.syncIsolatedBeacons(props.isolatedCoords);
   }
 
+  public resizeNow(): void {
+    this.handleResize();
+  }
+
+  public rotateCameraBy(deltaAngleRad: number): void {
+    this.autoTourActive = false;
+    const lookX = this.camTransitionActive ? this.targetCamLook.x : this.controls.target.x;
+    const lookY = this.camTransitionActive ? this.targetCamLook.y : this.controls.target.y;
+    const lookZ = this.camTransitionActive ? this.targetCamLook.z : this.controls.target.z;
+    const basePos = this.camTransitionActive ? this.targetCamPos : this.camera.position;
+
+    const dx = basePos.x - lookX;
+    const dz = basePos.z - lookZ;
+    const cos = Math.cos(deltaAngleRad);
+    const sin = Math.sin(deltaAngleRad);
+
+    this.targetCamLook.set(lookX, lookY, lookZ);
+    this.targetCamPos.set(
+      lookX + dx * cos - dz * sin,
+      basePos.y,
+      lookZ + dx * sin + dz * cos,
+    );
+    this.camTransitionActive = true;
+  }
+
   public applyCameraPreset(preset: CameraPreset): void {
+    if (preset === 'tour') {
+      this.camTransitionActive = false;
+      this.autoTourActive = true;
+      return;
+    }
+    this.autoTourActive = false;
     if (preset === 'isometric') {
       this.targetCamPos.set(25, 21, 25);
       this.targetCamLook.set(0, 0, 0);
@@ -763,29 +1243,233 @@ export class CityViewportController {
     this.camTransitionActive = true;
   }
 
+  private triggerLightningBolt(): void {
+    const bx = (Math.random() - 0.5) * 32;
+    const bz = (Math.random() - 0.5) * 32;
+    const pos = this.lightningBolt.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const arr = pos.array as Float32Array;
+    for (let s = 0; s < 7; s += 1) {
+      const t = s / 6;
+      const jitterX = s === 0 || s === 6 ? 0 : (Math.random() - 0.5) * 2.4;
+      const jitterZ = s === 0 || s === 6 ? 0 : (Math.random() - 0.5) * 2.4;
+      arr[s * 3] = bx + jitterX;
+      arr[s * 3 + 1] = 24 * (1 - t) + 1.2;
+      arr[s * 3 + 2] = bz + jitterZ;
+    }
+    pos.needsUpdate = true;
+    this.lightningBolt.visible = true;
+    this.lightningFlashRemaining = 0.16;
+  }
+
+  private applyWeather(weather: WeatherMode): void {
+    this.currentWeatherMode = weather;
+    const mat = this.weatherPoints.material as THREE.PointsMaterial;
+    const rainMat = this.rainStreaks.material as THREE.LineBasicMaterial;
+    const splashMat = this.rainSplashPoints.material as THREE.PointsMaterial;
+    const mistMat = this.fogMistPoints.material as THREE.PointsMaterial;
+    const theme = resolveEraTheme(this.currentEra, this.currentThemeVariant, this.currentLightingMode);
+    const isNight = theme.isNight;
+
+    this.lightningBolt.visible = false;
+    this.lightningFlashRemaining = 0;
+    this.meteorStreaks.visible = weather === 'meteor_shower';
+    this.starPoints.visible = isNight || weather === 'meteor_shower';
+
+    const isRainOrStorm = weather === 'rain' || weather === 'thunderstorm';
+    this.rainStreaks.visible = isRainOrStorm;
+    this.rainSplashPoints.visible = isRainOrStorm;
+
+    _fogTarget.set(this.baseFogColor);
+    _skyTopTarget.set(this.baseSkyTop);
+    _skyBotTarget.set(this.baseSkyHorizon);
+    let fogDensity = this.baseFogDensity;
+    let hemiIntensity = this.baseHemiIntensity;
+
+    const fogActive = weather !== 'clear' && this.atmosphericFogEnabled;
+    this.fogMistPoints.visible = fogActive;
+
+    if (weather === 'clear') {
+      this.weatherPoints.visible = false;
+      this.activeWeatherSunIntensity = this.baseSunIntensity;
+    } else {
+      this.weatherPoints.visible = true;
+      if (weather === 'rain') {
+        rainMat.color.setHex(0xbfe3ff);
+        rainMat.opacity = 0.62;
+        splashMat.opacity = 0.48;
+        mat.color.setHex(0xbae6fd);
+        mat.size = 0.24;
+        mat.opacity = 0.36;
+        this.activeWeatherSunIntensity = this.baseSunIntensity * 0.78;
+        if (fogActive) {
+          mistMat.color.setHex(isNight ? 0x6488b4 : 0x9ec6e8);
+          mistMat.opacity = isNight ? 0.2 : 0.25;
+          _fogTarget.lerp(_skyBotTarget.set(isNight ? '#1b314c' : '#859db5'), 0.62);
+          _skyTopTarget.lerp(_skyBotTarget.set(isNight ? '#101f36' : '#4a6480'), 0.55);
+          _skyBotTarget.copy(_fogTarget);
+          fogDensity = this.baseFogDensity + 0.0095;
+        }
+      } else if (weather === 'thunderstorm') {
+        rainMat.color.setHex(0x93c5fd);
+        rainMat.opacity = 0.8;
+        splashMat.opacity = 0.64;
+        mat.color.setHex(0x93c5fd);
+        mat.size = 0.28;
+        mat.opacity = 0.45;
+        this.lightningNextCooldown = 1.1;
+        this.activeWeatherSunIntensity = this.baseSunIntensity * 0.54;
+        hemiIntensity = Math.max(0.32, this.baseHemiIntensity * 0.82);
+        if (fogActive) {
+          mistMat.color.setHex(isNight ? 0x3b5378 : 0x6482a8);
+          mistMat.opacity = isNight ? 0.24 : 0.3;
+          _fogTarget.lerp(_skyBotTarget.set(isNight ? '#0e192d' : '#44576e'), 0.78);
+          _skyTopTarget.lerp(_skyBotTarget.set(isNight ? '#081020' : '#263547'), 0.75);
+          _skyBotTarget.copy(_fogTarget);
+          fogDensity = this.baseFogDensity + 0.0155;
+        }
+      } else if (weather === 'snow') {
+        mat.color.setHex(0xf8fafc);
+        mat.size = 0.52;
+        mat.opacity = 0.92;
+        this.activeWeatherSunIntensity = this.baseSunIntensity * 0.88;
+        hemiIntensity = this.baseHemiIntensity + 0.1;
+        if (fogActive) {
+          mistMat.color.setHex(isNight ? 0x8ea9cc : 0xeef5fc);
+          mistMat.opacity = isNight ? 0.22 : 0.28;
+          _fogTarget.lerp(_skyBotTarget.set(isNight ? '#2a4163' : '#e2ebf5'), 0.72);
+          _skyTopTarget.lerp(_skyBotTarget.set(isNight ? '#172845' : '#94adc9'), 0.58);
+          _skyBotTarget.copy(_fogTarget);
+          fogDensity = this.baseFogDensity + 0.0125;
+        }
+      } else if (weather === 'meteor_shower') {
+        mat.color.setHex(0xfbbf24);
+        mat.size = 0.46;
+        mat.opacity = 0.88;
+        this.activeWeatherSunIntensity = this.baseSunIntensity * 0.92;
+        if (fogActive) {
+          mistMat.color.setHex(isNight ? 0x5c58a6 : 0x7c78d6);
+          mistMat.opacity = isNight ? 0.18 : 0.21;
+          _fogTarget.lerp(_skyBotTarget.set(isNight ? '#161b3d' : '#3d3969'), 0.58);
+          _skyTopTarget.lerp(_skyBotTarget.set(isNight ? '#090d24' : '#1b1d42'), 0.55);
+          _skyBotTarget.copy(_fogTarget);
+          fogDensity = this.baseFogDensity + 0.0085;
+        }
+      } else {
+        // Aurora emerald-teal mist & glowing fireflies
+        mat.color.setHex(0x5eead4);
+        mat.size = 0.54;
+        mat.opacity = 0.9;
+        this.activeWeatherSunIntensity = this.baseSunIntensity * 0.92;
+        hemiIntensity = this.baseHemiIntensity + 0.06;
+        if (fogActive) {
+          mistMat.color.setHex(isNight ? 0x22b8a3 : 0x45d6bf);
+          mistMat.opacity = isNight ? 0.19 : 0.23;
+          _fogTarget.lerp(_skyBotTarget.set(isNight ? '#0d3942' : '#2a6b6e'), 0.62);
+          _skyTopTarget.lerp(_skyBotTarget.set(isNight ? '#082538' : '#1a4a5e'), 0.58);
+          _skyBotTarget.copy(_fogTarget);
+          fogDensity = this.baseFogDensity + 0.0105;
+        }
+      }
+    }
+
+    this.sunLight.intensity = this.activeWeatherSunIntensity;
+    this.hemiLight.intensity = hemiIntensity;
+    this.skyUniforms.topColor.value.copy(_skyTopTarget);
+    this.skyUniforms.bottomColor.value.copy(_skyBotTarget);
+    if (this.scene.fog instanceof THREE.FogExp2) {
+      this.scene.fog.color.copy(_fogTarget);
+      this.scene.fog.density = fogDensity;
+    } else {
+      this.scene.fog = new THREE.FogExp2(_fogTarget.getHex(), fogDensity);
+    }
+  }
+
+  private syncSynergyOverlay(
+    show: boolean,
+    entities: PlacedEntity[],
+    synergyMap?: Record<string, TileSynergyInfo>,
+  ): void {
+    this.currentShowSynergy = show;
+    if (!show || !synergyMap || entities.length === 0) {
+      this.synergyTilesMesh.visible = false;
+      return;
+    }
+
+    let count = 0;
+    const maxCount = GRID_SIZE * GRID_SIZE;
+    for (let i = 0; i < entities.length && count < maxCount; i += 1) {
+      const ent = entities[i];
+      const info = synergyMap[coordKey(ent.gx, ent.gz)];
+      const [wx, wz] = gridToWorld(ent.gx, ent.gz);
+      _synDummy.position.set(wx, 0.024, wz);
+      _synDummy.rotation.set(0, 0, 0);
+      _synDummy.scale.set(1, 1, 1);
+      _synDummy.updateMatrix();
+      this.synergyTilesMesh.setMatrixAt(count, _synDummy.matrix);
+
+      if (!info || info.score <= -1) {
+        _synColor.setHex(0xf43f5e); // needs road / smog alert
+      } else if (info.score >= 2) {
+        _synColor.setHex(0x10b981); // thriving high synergy
+      } else if (info.score === 1) {
+        _synColor.setHex(0x38bdf8); // connected
+      } else {
+        _synColor.setHex(0xf59e0b); // standard / boostable
+      }
+      this.synergyTilesMesh.setColorAt(count, _synColor);
+      count += 1;
+    }
+    this.synergyTilesMesh.count = count;
+    this.synergyTilesMesh.instanceMatrix.needsUpdate = true;
+    if (this.synergyTilesMesh.instanceColor) {
+      this.synergyTilesMesh.instanceColor.needsUpdate = true;
+    }
+    this.synergyTilesMesh.visible = count > 0;
+  }
+
   private applyEra(eraId: WorldEra, themeVariant?: string, lightingMode: LightingMode = 'day'): void {
     this.currentEra = eraId;
     this.currentThemeVariant = themeVariant;
     this.currentLightingMode = lightingMode;
     const theme = resolveEraTheme(eraId, themeVariant, lightingMode);
+    this.baseSkyTop = theme.skyTop;
+    this.baseSkyHorizon = theme.skyHorizon;
     this.skyUniforms.topColor.value.set(theme.skyTop);
     this.skyUniforms.bottomColor.value.set(theme.skyHorizon);
+    this.baseFogColor = theme.fogColor;
+    this.baseFogDensity = theme.fogDensity;
     this.scene.fog = new THREE.FogExp2(theme.fogColor, theme.fogDensity);
     this.sunLight.color.set(theme.sunColor);
+    this.baseSunIntensity = theme.sunIntensity;
+    this.activeWeatherSunIntensity = theme.sunIntensity;
     this.sunLight.intensity = theme.sunIntensity;
     this.hemiLight.color.set(theme.hemiSky);
     this.hemiLight.groundColor.set(theme.hemiGround);
-    this.hemiLight.intensity = theme.isNight ? 0.42 : 0.88;
+    this.baseHemiIntensity = theme.isNight ? 0.54 : 0.88;
+    this.hemiLight.intensity = this.baseHemiIntensity;
     this.rimLight.color.set(theme.accentHex);
-    this.rimLight.intensity = theme.isNight ? 0.48 : 0.42;
-    // Key fix: Keep RoomEnvironment IBL soft at Night so mountains/grass never glow bright green against dark sky!
-    this.scene.environmentIntensity = theme.isNight ? 0.22 : lightingMode === 'sunset' ? 0.65 : 0.78;
-    this.renderer.toneMappingExposure = theme.isNight ? 0.96 : lightingMode === 'sunset' ? 1.04 : 1.06;
+    this.rimLight.intensity = theme.isNight ? (eraId === 'neo_cyber' ? 0.48 : 0.42) : 0.42;
+    this.scene.environmentIntensity = theme.isNight ? 0.28 : lightingMode === 'sunset' ? 0.65 : 0.78;
+    this.renderer.toneMappingExposure = theme.isNight ? 1.02 : lightingMode === 'sunset' ? 1.04 : 1.06;
 
     (this.plateauMesh.material as THREE.MeshStandardMaterial).color.set(theme.terrainColor);
+    (this.beachMesh.material as THREE.MeshStandardMaterial).color.setHex(
+      theme.isNight ? 0x565047 : eraId === 'solar_frontier' ? 0xcab082 : 0xd4be94,
+    );
+    (this.cliffMesh.material as THREE.MeshStandardMaterial).color.setHex(
+      theme.isNight ? 0x313a4a : 0x6b6761,
+    );
+    (this.treeCrowns.material as THREE.MeshStandardMaterial).color.setHex(
+      theme.isNight ? 0x5c7369 : 0xffffff,
+    );
+    (this.treeCrownsTop.material as THREE.MeshStandardMaterial).color.setHex(
+      theme.isNight ? 0x5c7369 : 0xffffff,
+    );
     (this.waterMesh.material as THREE.MeshPhysicalMaterial).color.set(theme.waterColor);
     this.cloudGroup.visible = !theme.isNight;
     this.birdGroup.visible = !theme.isNight;
+    this.starPoints.visible = theme.isNight || this.currentWeatherMode === 'meteor_shower';
+    this.moonGroup.visible = theme.isNight;
     this.hillGroup.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         ((obj as THREE.Mesh).material as THREE.MeshStandardMaterial).color.set(theme.terrainAccent);
@@ -795,6 +1479,49 @@ export class CityViewportController {
     this.rebuildFlyingCars();
     this.rebuildTrackAndTrain();
     this.rebuildOldEraWildlife();
+    this.updateStreetLights();
+    this.applyWeather(this.currentWeatherMode);
+  }
+
+  private updateStreetLights(): void {
+    const theme = resolveEraTheme(this.currentEra, this.currentThemeVariant, this.currentLightingMode);
+    if (!theme.isNight) {
+      for (let i = 0; i < this.streetLights.length; i += 1) {
+        this.streetLights[i].intensity = 0;
+      }
+      return;
+    }
+
+    const roadList = Object.values(this.roadMap);
+    if (roadList.length === 0) {
+      for (let i = 0; i < this.streetLights.length; i += 1) {
+        this.streetLights[i].intensity = 0;
+      }
+      return;
+    }
+
+    const lampColor =
+      this.currentEra === 'prime_classical'
+        ? 0xfbbf24
+        : this.currentEra === 'neo_cyber'
+          ? 0x7dd3fc
+          : 0xfde68a;
+    const isOld = this.currentEra === 'prime_classical';
+    const activeCount = Math.min(this.streetLights.length, roadList.length);
+
+    for (let i = 0; i < this.streetLights.length; i += 1) {
+      const light = this.streetLights[i];
+      if (i >= activeCount) {
+        light.intensity = 0;
+        continue;
+      }
+      const idx = Math.floor((i * roadList.length) / activeCount);
+      const road = roadList[idx];
+      const [wx, wz] = gridToWorld(road.gx, road.gz);
+      light.color.setHex(lampColor);
+      light.position.set(wx + (isOld ? 0.65 : 0.54), isOld ? 0.92 : 1.28, wz + (isOld ? 0.65 : 0.54));
+      light.intensity = isOld ? 2.1 : 2.6;
+    }
   }
 
   private disposeObject(root: THREE.Object3D): void {
@@ -820,6 +1547,7 @@ export class CityViewportController {
       }
       this.entityCache.clear();
       this.dropAnims = [];
+      this.rotAnims = [];
     }
 
     const entityByCoord: Record<string, PlacedEntity> = {};
@@ -842,7 +1570,7 @@ export class CityViewportController {
     const nextIds = new Set<string>();
     const activeCache = new Map<
       string,
-      { sig: string; group: THREE.Group; handles: AnimatedPartHandles }
+      { sig: string; rot: number; group: THREE.Group; handles: AnimatedPartHandles }
     >();
 
     // Dispose removed entities incrementally
@@ -862,6 +1590,7 @@ export class CityViewportController {
       portalRings: [],
       portalCores: [],
       swings: [],
+      holos: [],
     };
 
     for (let i = 0; i < entities.length; i += 1) {
@@ -876,15 +1605,30 @@ export class CityViewportController {
         if (entityByCoord[coordKey(e.gx + 1, e.gz)]) neighborMask |= 4;
         if (entityByCoord[coordKey(e.gx - 1, e.gz)]) neighborMask |= 8;
       }
-      const sig = `${e.type}:${e.level}:${e.rotation}:${neighborMask}`;
+      const sig = `${e.type}:${e.level}:${neighborMask}`;
       const existingCached = !forceFullRebuild ? this.entityCache.get(e.id) : undefined;
 
       if (existingCached && existingCached.sig === sig) {
+        if (e.type !== 'road' && existingCached.rot !== e.rotation) {
+          const desiredY = (e.rotation * Math.PI) / 2;
+          const existingAnim = this.rotAnims.find((a) => a.group === existingCached.group);
+          let delta = desiredY - existingCached.group.rotation.y;
+          while (delta > Math.PI) delta -= Math.PI * 2;
+          while (delta < -Math.PI) delta += Math.PI * 2;
+          const targetRotY = existingCached.group.rotation.y + delta;
+          if (existingAnim) {
+            existingAnim.targetRotY = targetRotY;
+          } else {
+            this.rotAnims.push({ group: existingCached.group, targetRotY });
+          }
+          existingCached.rot = e.rotation;
+        }
         activeCache.set(e.id, existingCached);
         rebuiltHandles.rotors.push(...existingCached.handles.rotors);
         rebuiltHandles.portalRings.push(...existingCached.handles.portalRings);
         rebuiltHandles.portalCores.push(...existingCached.handles.portalCores);
         rebuiltHandles.swings.push(...existingCached.handles.swings);
+        rebuiltHandles.holos.push(...existingCached.handles.holos);
         continue;
       }
 
@@ -898,6 +1642,7 @@ export class CityViewportController {
         portalRings: [],
         portalCores: [],
         swings: [],
+        holos: [],
       };
       let meshGroup: THREE.Group;
       if (e.type === 'road') {
@@ -923,11 +1668,12 @@ export class CityViewportController {
       }
 
       this.cityGroup.add(meshGroup);
-      activeCache.set(e.id, { sig, group: meshGroup, handles: localHandles });
+      activeCache.set(e.id, { sig, rot: e.rotation, group: meshGroup, handles: localHandles });
       rebuiltHandles.rotors.push(...localHandles.rotors);
       rebuiltHandles.portalRings.push(...localHandles.portalRings);
       rebuiltHandles.portalCores.push(...localHandles.portalCores);
       rebuiltHandles.swings.push(...localHandles.swings);
+      rebuiltHandles.holos.push(...localHandles.holos);
     }
 
     this.entityCache = activeCache;
@@ -943,6 +1689,7 @@ export class CityViewportController {
       this.rebuildPedestrians();
       this.rebuildCamels();
       this.rebuildMilkmen();
+      this.updateStreetLights();
     } else if (dairyCount !== this.lastDairyCount) {
       this.lastDairyCount = dairyCount;
       this.rebuildMilkmen();
@@ -960,26 +1707,42 @@ export class CityViewportController {
     const roadList = Object.values(this.roadMap);
     if (roadList.length < 2) return;
 
-    const maxCars = Math.min(7, Math.floor(roadList.length / 3));
+    const maxCap = this.isConstrainedDevice ? 8 : 14;
+    const maxCars = Math.min(maxCap, Math.max(3, Math.floor(roadList.length * 0.48)));
     const colors =
       this.currentEra === 'prime_classical'
         ? [0x991b1b, 0x166534, 0x1e3a8a, 0x92400e, 0x78350f, 0xb45309]
         : [0x38bdf8, 0xf59e0b, 0x10b981, 0xf43f5e, 0xe2e8f0, 0xa855f7];
 
     for (let i = 0; i < maxCars; i += 1) {
-      const startRoad = roadList[(i * 5) % roadList.length];
+      const startRoad = roadList[(i * 3 + 1) % roadList.length];
       const next = this.pickNextRoadNeighbor(startRoad.gx, startRoad.gz, null);
       if (!next) continue;
-      const car = createVehicleGroup(colors[i % colors.length], this.currentEra);
+      const variant = i % 3 === 0 ? 'heavy' : 'standard';
+      const car = createVehicleGroup(colors[i % colors.length], this.currentEra, variant);
       this.vehicleGroup.add(car);
+      const [fx, fz] = gridToWorld(startRoad.gx, startRoad.gz);
+      const [tx, tz] = gridToWorld(next.gx, next.gz);
+      const initialHeading = Math.atan2(tx - fx, tz - fz);
       this.vehicles.push({
         mesh: car,
         from: { gx: startRoad.gx, gz: startRoad.gz },
         to: next,
-        progress: (i * 0.27) % 1,
-        speed: this.currentEra === 'prime_classical' ? 0.42 + (i % 3) * 0.08 : 0.72 + (i % 3) * 0.18,
+        progress: (i * 0.23) % 1,
+        speed:
+          variant === 'heavy'
+            ? this.currentEra === 'prime_classical'
+              ? 0.34 + (i % 2) * 0.05
+              : 0.56 + (i % 2) * 0.1
+            : this.currentEra === 'prime_classical'
+              ? 0.45 + (i % 3) * 0.08
+              : 0.78 + (i % 3) * 0.16,
+        laneOffset: 0.27,
+        heading: initialHeading,
+        pauseTimer: 0,
       });
     }
+    this.vehicleGroup.visible = this.showRoadAgents;
   }
 
   private rebuildFlyingCars(): void {
@@ -1178,29 +1941,65 @@ export class CityViewportController {
     const roadList = Object.values(this.roadMap);
     if (roadList.length < 2) return;
 
+    // Weight roads near active hubs (shops, homes, parks, markets, transit) so districts bustle naturally
+    const busyTypes = new Set([
+      'residential',
+      'commercial',
+      'food_street',
+      'mall',
+      'milk_shop',
+      'park',
+      'transit_hub',
+      'portal_nexus',
+    ]);
+    const weightedRoads: PlacedEntity[] = [];
+    for (let r = 0; r < roadList.length; r += 1) {
+      const rd = roadList[r];
+      weightedRoads.push(rd);
+      const hasBusyNeighbor = this.currentEntities.some(
+        (ent) =>
+          busyTypes.has(ent.type) &&
+          Math.abs(ent.gx - rd.gx) + Math.abs(ent.gz - rd.gz) <= 1,
+      );
+      if (hasBusyNeighbor) {
+        weightedRoads.push(rd, rd);
+      }
+    }
+
     const isOld = this.currentEra === 'prime_classical';
     const outfitPalette = isOld
-      ? [0xd97706, 0x991b1b, 0x0f766e, 0x7c2d12, 0x4338ca, 0x15803d]
-      : [0x38bdf8, 0xec4899, 0xa855f7, 0x22c55e, 0xf59e0b, 0xe2e8f0];
+      ? [0xd97706, 0x991b1b, 0x0f766e, 0x7c2d12, 0x4338ca, 0x15803d, 0xf59e0b]
+      : [0x38bdf8, 0xec4899, 0xa855f7, 0x22c55e, 0xf59e0b, 0xe2e8f0, 0x06b6d4];
+    const variants: Array<'stroll' | 'shopper' | 'artisan'> = ['stroll', 'shopper', 'artisan'];
 
-    const count = Math.min(22, Math.max(8, roadList.length));
+    const maxPedCap = this.isConstrainedDevice ? 18 : 30;
+    const count = Math.min(maxPedCap, Math.max(10, Math.floor(roadList.length * 1.15)));
     for (let i = 0; i < count; i += 1) {
-      const startRoad = roadList[(i * 3) % roadList.length];
+      const startRoad = weightedRoads[(i * 5) % weightedRoads.length];
       const next = this.pickNextRoadNeighbor(startRoad.gx, startRoad.gz, null);
       if (!next) continue;
 
-      const person = createPedestrianGroup(outfitPalette[i % outfitPalette.length], isOld);
+      const person = createPedestrianGroup(
+        outfitPalette[i % outfitPalette.length],
+        isOld,
+        variants[i % variants.length],
+      );
       this.pedestrianGroup.add(person);
+      const [fx, fz] = gridToWorld(startRoad.gx, startRoad.gz);
+      const [tx, tz] = gridToWorld(next.gx, next.gz);
       this.pedestrians.push({
         mesh: person,
         from: { gx: startRoad.gx, gz: startRoad.gz },
         to: next,
-        progress: (i * 0.19) % 1,
-        speed: 0.24 + (i % 4) * 0.045,
-        lateralOffset: i % 2 === 0 ? 0.56 : -0.56,
-        phase: i * 1.1,
+        progress: (i * 0.17) % 1,
+        speed: 0.23 + (i % 5) * 0.042,
+        lateralOffset: i % 2 === 0 ? 0.62 : -0.62,
+        phase: i * 1.15,
+        heading: Math.atan2(tx - fx, tz - fz),
+        pauseTimer: 0,
       });
     }
+    this.pedestrianGroup.visible = this.showRoadAgents;
   }
 
   private rebuildCamels(): void {
@@ -1227,6 +2026,8 @@ export class CityViewportController {
       if (!next) continue;
       const camel = createCamelGroup();
       this.camelGroup.add(camel);
+      const [fx, fz] = gridToWorld(startRoad.gx, startRoad.gz);
+      const [tx, tz] = gridToWorld(next.gx, next.gz);
       this.camels.push({
         mesh: camel,
         from: { gx: startRoad.gx, gz: startRoad.gz },
@@ -1235,8 +2036,11 @@ export class CityViewportController {
         speed: 0.22 + (i % 2) * 0.04,
         lateralOffset: i % 2 === 0 ? 0.34 : -0.34,
         phase: i * 1.7,
+        heading: Math.atan2(tx - fx, tz - fz),
+        pauseTimer: 0,
       });
     }
+    this.camelGroup.visible = this.showRoadAgents;
   }
 
   private rebuildMilkmen(): void {
@@ -1259,6 +2063,8 @@ export class CityViewportController {
       if (!next) continue;
       const milkman = createMilkmanGroup();
       this.milkmanGroup.add(milkman);
+      const [fx, fz] = gridToWorld(startRoad.gx, startRoad.gz);
+      const [tx, tz] = gridToWorld(next.gx, next.gz);
       this.milkmen.push({
         mesh: milkman,
         from: { gx: startRoad.gx, gz: startRoad.gz },
@@ -1267,8 +2073,11 @@ export class CityViewportController {
         speed: 0.31 + (i % 3) * 0.04,
         lateralOffset: i % 2 === 0 ? -0.48 : 0.48,
         phase: i * 0.9,
+        heading: Math.atan2(tx - fx, tz - fz),
+        pauseTimer: 0,
       });
     }
+    this.milkmanGroup.visible = this.showRoadAgents;
   }
 
   private rebuildClouds(): void {
@@ -1558,13 +2367,24 @@ export class CityViewportController {
         }
       }
 
-      // Title screen slow cinematic orbit
+      // Title screen slow cinematic orbit or Active Auto-Tour Fly-Through
       if (this.titleMode) {
         const angle = elapsed * 0.14;
         this.camera.position.set(Math.cos(angle) * 28, 18.5, Math.sin(angle) * 28);
         this.camera.lookAt(0, 1.2, 0);
       } else {
-        if (this.camTransitionActive) {
+        if (this.autoTourActive) {
+          this.autoTourAngle += dt * 0.22;
+          const r = 24 + Math.sin(elapsed * 0.45) * 4.5;
+          const h = 11.5 + Math.sin(elapsed * 0.6) * 4.2;
+          _vec3A.set(Math.cos(this.autoTourAngle) * r, h, Math.sin(this.autoTourAngle) * r);
+          this.camera.position.lerp(_vec3A, 1 - Math.exp(-3.0 * dt));
+          this.controls.target.set(
+            Math.cos(this.autoTourAngle * 0.5) * 2.5,
+            0.8,
+            Math.sin(this.autoTourAngle * 0.5) * 2.5,
+          );
+        } else if (this.camTransitionActive) {
           this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, this.targetCamPos.x, 5.5, dt);
           this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, this.targetCamPos.y, 5.5, dt);
           this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, this.targetCamPos.z, 5.5, dt);
@@ -1592,6 +2412,16 @@ export class CityViewportController {
       for (let i = 0; i < this.animHandles.swings.length; i += 1) {
         this.animHandles.swings[i].rotation.x = Math.sin(elapsed * 2.5 + i * 1.15) * 0.38;
       }
+      for (let i = 0; i < this.animHandles.holos.length; i += 1) {
+        const holo = this.animHandles.holos[i];
+        const baseY = typeof holo.userData.baseY === 'number' ? holo.userData.baseY : holo.position.y;
+        if (holo.userData.isRing) {
+          holo.rotation.y += dt * 0.42;
+          holo.position.y = baseY + Math.sin(elapsed * 1.8 + i) * 0.02;
+        } else {
+          holo.position.y = baseY + Math.sin(elapsed * 2.1 + i * 1.35) * 0.016;
+        }
+      }
 
       // Isolated warning beacons gentle bob
       for (let i = 0; i < this.beaconGroup.children.length; i += 1) {
@@ -1612,29 +2442,81 @@ export class CityViewportController {
         }
       }
 
-      // Road traffic vehicles (Carriages in Old Era, Hover-Pods in New Era)
-      for (let i = 0; i < this.vehicles.length; i += 1) {
-        const v = this.vehicles[i];
-        v.progress += dt * v.speed;
-        if (v.progress >= 1) {
-          v.progress = 0;
-          const prevFrom = v.from;
-          v.from = v.to;
-          const next = this.pickNextRoadNeighbor(v.from.gx, v.from.gz, prevFrom);
-          v.to = next || prevFrom;
+      // Smooth building direction rotation animation
+      for (let i = this.rotAnims.length - 1; i >= 0; i -= 1) {
+        const rAnim = this.rotAnims[i];
+        rAnim.group.rotation.y = THREE.MathUtils.damp(
+          rAnim.group.rotation.y,
+          rAnim.targetRotY,
+          14,
+          dt,
+        );
+        if (Math.abs(rAnim.targetRotY - rAnim.group.rotation.y) < 0.005) {
+          rAnim.group.rotation.y = ((rAnim.targetRotY % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+          this.rotAnims.splice(i, 1);
         }
-        const [fx, fz] = gridToWorld(v.from.gx, v.from.gz);
-        const [tx, tz] = gridToWorld(v.to.gx, v.to.gz);
-        const yOff =
-          this.currentEra === 'neo_cyber'
-            ? 0.14 + Math.sin(elapsed * 3.5 + i) * 0.03
-            : this.currentEra === 'prime_classical'
-              ? 0.065 + Math.abs(Math.sin(elapsed * 7 + i)) * 0.02
-              : 0.07;
-        _vec3A.set(fx, yOff, fz);
-        _vec3B.set(tx, yOff, tz);
-        v.mesh.position.lerpVectors(_vec3A, _vec3B, v.progress);
-        v.mesh.lookAt(_vec3B);
+      }
+
+      // Road traffic vehicles (Carriages & Cargo Wagons in Old Era, Hover-Pods & Shuttles in New Era)
+      if (this.showRoadAgents) {
+        for (let i = 0; i < this.vehicles.length; i += 1) {
+          const v = this.vehicles[i];
+          if (v.pauseTimer > 0) {
+            v.pauseTimer -= dt;
+          } else {
+            // Simple intersection yield check: brief slowdown if another car is close ahead on same node
+            let blocked = false;
+            for (let j = 0; j < this.vehicles.length; j += 1) {
+              if (j === i) continue;
+              const other = this.vehicles[j];
+              if (
+                other.from.gx === v.to.gx &&
+                other.from.gz === v.to.gz &&
+                other.progress < 0.35 &&
+                v.progress > 0.72
+              ) {
+                blocked = true;
+                break;
+              }
+            }
+            const stepRate = blocked ? v.speed * 0.25 : v.speed;
+            v.progress += dt * stepRate;
+            if (v.progress >= 1) {
+              v.progress = 0;
+              const prevFrom = v.from;
+              v.from = v.to;
+              const next = this.pickNextRoadNeighbor(v.from.gx, v.from.gz, prevFrom);
+              v.to = next || prevFrom;
+              // Occasional intersection pause on corners for realistic rhythm
+              if (next && (next.gx !== prevFrom.gx && next.gz !== prevFrom.gz)) {
+                v.pauseTimer = 0.08 + ((i % 3) * 0.05);
+              }
+            }
+          }
+
+          const [fx, fz] = gridToWorld(v.from.gx, v.from.gz);
+          const [tx, tz] = gridToWorld(v.to.gx, v.to.gz);
+          const dx = tx - fx;
+          const dz = tz - fz;
+          const segLen = Math.hypot(dx, dz) || 1;
+          const rightNx = (-dz / segLen) * v.laneOffset;
+          const rightNz = (dx / segLen) * v.laneOffset;
+
+          const yOff =
+            this.currentEra === 'neo_cyber'
+              ? 0.14 + Math.sin(elapsed * 3.5 + i) * 0.028
+              : this.currentEra === 'prime_classical'
+                ? 0.065 + Math.abs(Math.sin(elapsed * 7.5 + i)) * 0.02
+                : 0.07;
+
+          _vec3A.set(fx + rightNx, yOff, fz + rightNz);
+          _vec3B.set(tx + rightNx, yOff, tz + rightNz);
+          v.mesh.position.lerpVectors(_vec3A, _vec3B, v.progress);
+
+          const targetHeading = Math.atan2(dx, dz);
+          v.heading = lerpAngle(v.heading, targetHeading, 1 - Math.exp(-12 * dt));
+          v.mesh.rotation.y = v.heading;
+        }
       }
 
       // Aerial Flying Cars cruising along sky corridors
@@ -1671,33 +2553,51 @@ export class CityViewportController {
         }
       }
 
-      // Walking Citizens ("Log") strolling along sidewalks in both worlds
-      for (let i = 0; i < this.pedestrians.length; i += 1) {
-        const p = this.pedestrians[i];
-        p.progress += dt * p.speed;
-        if (p.progress >= 1) {
-          p.progress = 0;
-          const prevFrom = p.from;
-          p.from = p.to;
-          const next = this.pickNextRoadNeighbor(p.from.gx, p.from.gz, prevFrom);
-          p.to = next || prevFrom;
+      // Walking Citizens strolling along sidewalks with articulated leg/arm swing & natural pauses
+      if (this.showRoadAgents) {
+        for (let i = 0; i < this.pedestrians.length; i += 1) {
+          const p = this.pedestrians[i];
+          const isPaused = p.pauseTimer > 0;
+          if (isPaused) {
+            p.pauseTimer -= dt;
+          } else {
+            p.progress += dt * p.speed;
+            if (p.progress >= 1) {
+              p.progress = 0;
+              const prevFrom = p.from;
+              p.from = p.to;
+              const next = this.pickNextRoadNeighbor(p.from.gx, p.from.gz, prevFrom);
+              p.to = next || prevFrom;
+              // Occasional brief pause to admire shops/parks (~14% of corners)
+              if ((i + Math.floor(elapsed)) % 7 === 0) {
+                p.pauseTimer = 0.65;
+              }
+            }
+          }
+
+          const [fx, fz] = gridToWorld(p.from.gx, p.from.gz);
+          const [tx, tz] = gridToWorld(p.to.gx, p.to.gz);
+          const dx = tx - fx;
+          const dz = tz - fz;
+          const len = Math.hypot(dx, dz) || 1;
+          const nx = (-dz / len) * p.lateralOffset;
+          const nz = (dx / len) * p.lateralOffset;
+
+          const walkBob = isPaused ? 0 : Math.abs(Math.sin(elapsed * 8.5 + p.phase)) * 0.015;
+          _vec3A.set(fx + nx, 0.04 + walkBob, fz + nz);
+          _vec3B.set(tx + nx, 0.04 + walkBob, tz + nz);
+          p.mesh.position.lerpVectors(_vec3A, _vec3B, p.progress);
+
+          const targetHeading = Math.atan2(dx, dz);
+          p.heading = lerpAngle(p.heading, targetHeading, 1 - Math.exp(-14 * dt));
+          p.mesh.rotation.y = p.heading;
+
+          const stride = isPaused ? 0 : Math.sin(elapsed * 8.5 + p.phase) * 0.48;
+          if (p.mesh.children[0]) p.mesh.children[0].rotation.x = stride;
+          if (p.mesh.children[1]) p.mesh.children[1].rotation.x = -stride;
+          if (p.mesh.children[2]) p.mesh.children[2].rotation.x = -stride * 0.72;
+          if (p.mesh.children[3]) p.mesh.children[3].rotation.x = stride * 0.72;
         }
-        const [fx, fz] = gridToWorld(p.from.gx, p.from.gz);
-        const [tx, tz] = gridToWorld(p.to.gx, p.to.gz);
-        const dx = tx - fx;
-        const dz = tz - fz;
-        const len = Math.hypot(dx, dz) || 1;
-        const nx = (-dz / len) * p.lateralOffset;
-        const nz = (dx / len) * p.lateralOffset;
-
-        _vec3A.set(fx + nx, 0.04, fz + nz);
-        _vec3B.set(tx + nx, 0.04, tz + nz);
-        p.mesh.position.lerpVectors(_vec3A, _vec3B, p.progress);
-        p.mesh.lookAt(_vec3B);
-
-        const stride = Math.sin(elapsed * 8.5 + p.phase) * 0.45;
-        if (p.mesh.children[0]) p.mesh.children[0].rotation.x = stride;
-        if (p.mesh.children[1]) p.mesh.children[1].rotation.x = -stride;
       }
 
       // Walking Camels strolling along Old Era & Oasis roads (4 articulated legs)
@@ -1828,6 +2728,171 @@ export class CityViewportController {
         }
       }
 
+      // Dynamic Atmospheric Weather Particles (Rain Streaks & Splashes / Thunderstorm / Soft Snow / Aurora / Meteor Shower)
+      if (this.weatherPoints.visible) {
+        const pos = this.weatherPositions;
+        const seeds = this.weatherSeeds;
+        const attr = this.weatherPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+        if (this.currentWeatherMode === 'rain' || this.currentWeatherMode === 'thunderstorm') {
+          const isStorm = this.currentWeatherMode === 'thunderstorm';
+          const windX = isStorm ? -6.2 : -1.8;
+          const windZ = isStorm ? 1.4 : 0.4;
+          const fallY = isStorm ? 25.5 : 17.5;
+          const streakScale = isStorm ? 0.036 : 0.038;
+
+          // 1. Falling slanted rain droplet streaks
+          const rAttr = this.rainStreaks.geometry.getAttribute('position') as THREE.BufferAttribute;
+          const rPos = this.rainPositions;
+          const rSt = this.rainState;
+          for (let i = 0; i < this.rainCount; i += 1) {
+            const sb = i * 4;
+            const spd = rSt[sb + 3];
+            const vx = windX * spd;
+            const vy = -fallY * spd;
+            const vz = windZ * spd;
+            rSt[sb] += vx * dt;
+            rSt[sb + 1] += vy * dt;
+            rSt[sb + 2] += vz * dt;
+            if (rSt[sb + 1] < 0.05 || rSt[sb] < -26 || rSt[sb + 2] > 26) {
+              rSt[sb] = ((i * 7.13 + elapsed * 13.7) % 48) - 22;
+              rSt[sb + 1] = 19.5 + (i % 5) * 0.8;
+              rSt[sb + 2] = ((i * 11.31 + elapsed * 9.3) % 48) - 24;
+            }
+            const pb = i * 6;
+            rPos[pb] = rSt[sb];
+            rPos[pb + 1] = rSt[sb + 1];
+            rPos[pb + 2] = rSt[sb + 2];
+            rPos[pb + 3] = rSt[sb] - vx * streakScale;
+            rPos[pb + 4] = rSt[sb + 1] - vy * streakScale;
+            rPos[pb + 5] = rSt[sb + 2] - vz * streakScale;
+          }
+          rAttr.needsUpdate = true;
+
+          // 2. Ground & street raindrop splash rings
+          const sAttr = this.rainSplashPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+          const sPos = this.rainSplashPositions;
+          const sSeeds = this.rainSplashSeeds;
+          const splashRate = isStorm ? 2.6 : 1.7;
+          for (let i = 0; i < this.rainSplashCount; i += 1) {
+            sSeeds[i] += dt * splashRate;
+            if (sSeeds[i] >= 1) {
+              sSeeds[i] -= 1;
+              sPos[i * 3] = ((Math.sin(i * 19.3 + elapsed * 7.1) * 0.5 + 0.5) - 0.5) * 40;
+              sPos[i * 3 + 1] = 0.095;
+              sPos[i * 3 + 2] = ((Math.cos(i * 23.7 + elapsed * 5.9) * 0.5 + 0.5) - 0.5) * 40;
+            }
+          }
+          sAttr.needsUpdate = true;
+
+          // 3. Fine airborne rain mist spray
+          for (let i = 0; i < this.weatherCount; i += 1) {
+            const idx = i * 3;
+            pos[idx] += dt * windX * 0.7;
+            pos[idx + 1] -= dt * fallY * 0.75;
+            if (pos[idx + 1] < 0 || pos[idx] < -26) {
+              pos[idx + 1] = 19 + (seeds[i] % 3);
+              pos[idx] = ((seeds[i] * 7.6) % 48) - 22;
+            }
+          }
+
+          if (isStorm) {
+            this.lightningNextCooldown -= dt;
+            if (this.lightningNextCooldown <= 0) {
+              this.triggerLightningBolt();
+              this.lightningNextCooldown = 2.6 + (seeds[0] % 3.2);
+            }
+            if (this.lightningFlashRemaining > 0) {
+              this.lightningFlashRemaining -= dt;
+              this.sunLight.intensity = this.activeWeatherSunIntensity + 2.8;
+              if (this.lightningFlashRemaining <= 0) {
+                this.lightningBolt.visible = false;
+                this.sunLight.intensity = this.activeWeatherSunIntensity;
+              }
+            }
+          }
+        } else if (this.currentWeatherMode === 'snow') {
+          // Soft swirling snowflakes with gentle cross-breeze & varied fall rates
+          for (let i = 0; i < this.weatherCount; i += 1) {
+            const idx = i * 3;
+            const s = seeds[i];
+            pos[idx] += (Math.sin(elapsed * 1.45 + s) * 1.05 - 0.35) * dt;
+            pos[idx + 2] += Math.cos(elapsed * 1.15 + s * 1.3) * 0.85 * dt;
+            pos[idx + 1] -= (2.0 + (s % 1.3)) * dt;
+            if (pos[idx + 1] < 0.05) {
+              pos[idx + 1] = 19 + (s % 4);
+              pos[idx] = ((s * 7.9) % 48) - 24;
+              pos[idx + 2] = ((s * 5.7) % 48) - 24;
+            }
+          }
+        } else if (this.currentWeatherMode === 'meteor_shower') {
+          // Stardust ember glow + shooting meteor streaks overhead
+          for (let i = 0; i < this.weatherCount; i += 1) {
+            const idx = i * 3;
+            pos[idx] -= dt * 2.4;
+            pos[idx + 1] -= dt * 1.9;
+            pos[idx + 2] += dt * 1.2;
+            if (pos[idx + 1] < 0.2) {
+              pos[idx + 1] = 18 + (seeds[i] % 6);
+              pos[idx] = ((seeds[i] * 9.1) % 52) - 18;
+              pos[idx + 2] = ((seeds[i] * 5.3) % 48) - 24;
+            }
+          }
+          const mAttr = this.meteorStreaks.geometry.getAttribute('position') as THREE.BufferAttribute;
+          const mArr = this.meteorPositions;
+          const mSt = this.meteorState;
+          for (let m = 0; m < this.meteorCount; m += 1) {
+            const sb = m * 6;
+            mSt[sb] += mSt[sb + 3] * dt;
+            mSt[sb + 1] += mSt[sb + 4] * dt;
+            mSt[sb + 2] += mSt[sb + 5] * dt;
+            if (mSt[sb + 1] < 1.0) {
+              mSt[sb] = 14 + ((m * 11.7) % 36) - 10;
+              mSt[sb + 1] = 24 + (m % 5) * 3.5;
+              mSt[sb + 2] = -24 + ((m * 7.3) % 40);
+            }
+            const pb = m * 6;
+            // Head
+            mArr[pb] = mSt[sb];
+            mArr[pb + 1] = mSt[sb + 1];
+            mArr[pb + 2] = mSt[sb + 2];
+            // Tail trailing behind velocity vector
+            mArr[pb + 3] = mSt[sb] - mSt[sb + 3] * 0.22;
+            mArr[pb + 4] = mSt[sb + 1] - mSt[sb + 4] * 0.22;
+            mArr[pb + 5] = mSt[sb + 2] - mSt[sb + 5] * 0.22;
+          }
+          mAttr.needsUpdate = true;
+        } else {
+          // Aurora / Fireflies gently bobbing across gardens & water
+          for (let i = 0; i < this.weatherCount; i += 1) {
+            const idx = i * 3;
+            pos[idx] += Math.sin(elapsed * 0.9 + seeds[i]) * dt * 0.55;
+            pos[idx + 1] = 1.2 + ((seeds[i] * 3.1) % 7) + Math.sin(elapsed * 1.8 + seeds[i]) * 0.55;
+            pos[idx + 2] += Math.cos(elapsed * 0.8 + seeds[i]) * dt * 0.55;
+          }
+        }
+        attr.needsUpdate = true;
+      }
+
+      // Drifting 3D Atmospheric Fog Mist Clouds across Rain, Thunderstorm, Snow, Aurora & Meteor Shower
+      if (this.fogMistPoints.visible) {
+        const mAttr = this.fogMistPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+        const mPos = this.fogMistPositions;
+        const mSeeds = this.fogMistSeeds;
+        const windBoost = this.currentWeatherMode === 'thunderstorm' ? 2.1 : 1.0;
+        for (let i = 0; i < this.fogMistCount; i += 1) {
+          const idx = i * 3;
+          const sb = i * 4;
+          mPos[idx] += mSeeds[sb + 1] * windBoost * dt;
+          mPos[idx + 1] = mSeeds[sb] + Math.sin(elapsed * 0.45 + mSeeds[sb + 3]) * 0.55;
+          mPos[idx + 2] += mSeeds[sb + 2] * windBoost * dt;
+          if (mPos[idx] > 28) mPos[idx] = -28;
+          else if (mPos[idx] < -28) mPos[idx] = 28;
+          if (mPos[idx + 2] > 28) mPos[idx + 2] = -28;
+          else if (mPos[idx + 2] < -28) mPos[idx + 2] = 28;
+        }
+        mAttr.needsUpdate = true;
+      }
+
       this.renderer.render(this.scene, this.camera);
       if (this.isSoftwareGl) {
         this.afterDraw(tick);
@@ -1854,6 +2919,7 @@ export class CityViewportController {
     dom.removeEventListener('pointermove', this.handlePointerMove);
     dom.removeEventListener('pointerleave', this.handlePointerLeave);
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('orientationchange', this.handleOrientationChange);
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
 
     this.controls.dispose();

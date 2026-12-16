@@ -9,6 +9,13 @@ import { OfflineIndicator } from './hooks/usePWA';
 const AiAdvisorDrawer = lazy(() =>
   import('./components/AiAdvisorDrawer').then((m) => ({ default: m.AiAdvisorDrawer })),
 );
+const AudioSettingsModal = lazy(() =>
+  import('./components/AudioSettingsModal').then((m) => ({ default: m.AudioSettingsModal })),
+);
+const CityEventModal = lazy(() =>
+  import('./components/CityEventModal').then((m) => ({ default: m.CityEventModal })),
+);
+import { pickCityEvent } from './components/CityEventModal';
 const CreditsModal = lazy(() =>
   import('./components/CreditsModal').then((m) => ({ default: m.CreditsModal })),
 );
@@ -49,11 +56,13 @@ import {
   coordKey,
   createSeededWorlds,
   getBuildingDisplay,
+  WEATHER_PROFILES,
 } from './data/presets';
 import {
   buildDSAWorldContext,
   computeProjectedEpochCredits,
   computeRouteBetweenTiles,
+  computeTileSynergies,
   evaluateCityState,
   UndoOperation,
 } from './dsa/engine';
@@ -62,14 +71,19 @@ import { generateMLPredictions } from './ml/predictor';
 import { CityViewportController } from './three/CityViewport';
 import {
   AIRecommendation,
+  AudioSettingsState,
   BuildingType,
   CameraPreset,
+  CityEventChoice,
+  CityEventPrompt,
   CityResources,
   LightingMode,
   PlacedEntity,
   PlayerProgression,
+  SimSpeed,
   TimelineNode,
   ToolMode,
+  WeatherMode,
   WorldEra,
   WorldParameters,
   WorldRecord,
@@ -165,7 +179,9 @@ type ActiveModal =
   | 'goals'
   | 'trade'
   | 'dashboard'
-  | 'finale';
+  | 'finale'
+  | 'event'
+  | 'audio';
 
 export default function App() {
   const [worlds, setWorlds] = useState<WorldRecord[]>(loadInitialWorlds);
@@ -185,13 +201,23 @@ export default function App() {
   const [cameraPreset, setCameraPreset] = useState<CameraPreset>('isometric');
   const [cameraPresetVersion, setCameraPresetVersion] = useState<number>(0);
   const [lightingMode, setLightingMode] = useState<LightingMode>('day');
+  const [weatherMode, setWeatherMode] = useState<WeatherMode>('clear');
+  const [atmosphericFog, setAtmosphericFog] = useState<boolean>(true);
+  const [simSpeed, setSimSpeed] = useState<SimSpeed>(1);
+  const [showSynergyOverlay, setShowSynergyOverlay] = useState<boolean>(false);
+  const [pendingEvent, setPendingEvent] = useState<CityEventPrompt | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
-  const [muted, setMuted] = useState<boolean>(false);
+  const [audioSettings, setAudioSettings] = useState<AudioSettingsState>(() =>
+    synthAudio.getSettings(),
+  );
   const [autoEarn, setAutoEarn] = useState<boolean>(true);
   const [showTrains, setShowTrains] = useState<boolean>(true);
   const [showFlyingCars, setShowFlyingCars] = useState<boolean>(
     () => loadInitialWorlds()[0]?.era === 'neo_cyber',
   );
+  const [showRoadAgents, setShowRoadAgents] = useState<boolean>(true);
+  const [screenRotationDeg, setScreenRotationDeg] = useState<0 | 90 | -90>(0);
+  const [nativeLandscapeLocked, setNativeLandscapeLocked] = useState<boolean>(false);
   const [progression, setProgression] = useState<PlayerProgression>(loadInitialProgression);
   const [actionStats, setActionStats] = useState<ActionStats>(loadInitialStats);
 
@@ -223,14 +249,24 @@ export default function App() {
     return buildDSAWorldContext(activeWorld, activeTimeline, undoStackRef.current);
   }, [activeWorld, activeTimeline, undoVersion]);
 
+  const synergyInfo = useMemo(
+    () => computeTileSynergies(activeTimeline.entities),
+    [activeTimeline.entities],
+  );
+
   const mlReport = useMemo(
     () => generateMLPredictions(activeWorld, activeTimeline, worlds),
     [activeWorld, activeTimeline, worlds],
   );
 
   const projectedIncome = useMemo(
-    () => computeProjectedEpochCredits(activeTimeline.entities, activeWorld.parameters.taxRate),
-    [activeTimeline.entities, activeWorld.parameters.taxRate],
+    () =>
+      computeProjectedEpochCredits(
+        activeTimeline.entities,
+        activeWorld.parameters.taxRate,
+        weatherMode,
+      ),
+    [activeTimeline.entities, activeWorld.parameters.taxRate, weatherMode],
   );
 
   const selectedEntity = useMemo(() => {
@@ -454,6 +490,38 @@ export default function App() {
     [activeTimeline, activeWorld.parameters, updateActiveTimeline, showNotice, awardPlayerXp],
   );
 
+  const handleRotateEntity = useCallback(
+    (entityId: string, explicitRotation?: number) => {
+      const existing = activeTimeline.entities.find((e) => e.id === entityId);
+      if (!existing || existing.type === 'road') return;
+      const nextRot =
+        explicitRotation !== undefined
+          ? ((Math.round(explicitRotation) % 4) + 4) % 4
+          : (existing.rotation + 1) % 4;
+      if (nextRot === existing.rotation) return;
+
+      undoStackRef.current.push({
+        label: `Rotate ${existing.name}`,
+        entities: activeTimeline.entities,
+        resources: activeTimeline.resources,
+      });
+      setUndoVersion((v) => v + 1);
+
+      const dirNames = ['South (0°)', 'East (90°)', 'North (180°)', 'West (270°)'];
+      const nextEntities = activeTimeline.entities.map((e) =>
+        e.id === entityId ? { ...e, rotation: nextRot } : e,
+      );
+
+      updateActiveTimeline((tl) => ({
+        ...tl,
+        entities: nextEntities,
+      }));
+      synthAudio.playRotate();
+      showNotice(`Rotated ${existing.name} → ${dirNames[nextRot]}`);
+    },
+    [activeTimeline, updateActiveTimeline, showNotice],
+  );
+
   handleTileClickRef.current = (gx: number, gz: number) => {
     const existing = dsaContext.hashTable.get(coordKey(gx, gz));
 
@@ -590,6 +658,10 @@ export default function App() {
       era: activeTimeline.era,
       themeVariant: activeTimeline.themeVariant,
       lightingMode,
+      weatherMode,
+      atmosphericFog,
+      showSynergyOverlay,
+      synergyMap: synergyInfo.map,
       toolMode,
       placementRotation,
       selectedCoord,
@@ -600,6 +672,8 @@ export default function App() {
       titleMode: screenMode === 'title',
       showTrains,
       showFlyingCars,
+      showRoadAgents,
+      screenRotationDeg,
       onTileClick: (gx, gz) => handleTileClickRef.current(gx, gz),
       onTileHover: (coord) => setHoveredCoord(coord),
     });
@@ -618,6 +692,10 @@ export default function App() {
       era: activeTimeline.era,
       themeVariant: activeTimeline.themeVariant,
       lightingMode,
+      weatherMode,
+      atmosphericFog,
+      showSynergyOverlay,
+      synergyMap: synergyInfo.map,
       toolMode,
       placementRotation,
       selectedCoord,
@@ -628,6 +706,8 @@ export default function App() {
       titleMode: screenMode === 'title',
       showTrains,
       showFlyingCars,
+      showRoadAgents,
+      screenRotationDeg,
       onTileClick: (gx, gz) => handleTileClickRef.current(gx, gz),
       onTileHover: (coord) => setHoveredCoord(coord),
     });
@@ -636,6 +716,10 @@ export default function App() {
     activeTimeline.era,
     activeTimeline.themeVariant,
     lightingMode,
+    weatherMode,
+    atmosphericFog,
+    showSynergyOverlay,
+    synergyInfo.map,
     toolMode,
     placementRotation,
     selectedCoord,
@@ -646,6 +730,8 @@ export default function App() {
     screenMode,
     showTrains,
     showFlyingCars,
+    showRoadAgents,
+    screenRotationDeg,
   ]);
 
   const handleUndo = useCallback(() => {
@@ -680,67 +766,170 @@ export default function App() {
       const netCreditIncome = computeProjectedEpochCredits(
         activeTimeline.entities,
         activeWorld.parameters.taxRate,
+        weatherMode,
       );
 
+      const weatherProfile = WEATHER_PROFILES[weatherMode];
+      const weatherCropBonus = weatherMode === 'rain' ? 2 : 0;
+      const weatherMatBonus = weatherProfile?.materialsBonus ?? 0;
       const farmMilkGain = activeTimeline.entities
         .filter((e) => e.type === 'farm')
         .reduce((acc, f) => acc + 4 * f.level, 0);
       const farmCropsGain = activeTimeline.entities
         .filter((e) => e.type === 'farm')
-        .reduce((acc, f) => acc + 5 * f.level, 0);
+        .reduce((acc, f) => acc + (5 + weatherCropBonus) * f.level, 0);
       const forgeMatGain = activeTimeline.entities
         .filter((e) => e.type === 'industrial')
         .reduce((acc, f) => acc + 6 * f.level, 0);
 
-      const evalState = evaluateCityState(
+      const baseEvalState = evaluateCityState(
         activeTimeline.entities,
         activeWorld.parameters,
         Math.max(0, activeTimeline.resources.credits + netCreditIncome),
         nextEpoch,
+        weatherMode,
       );
+
+      let hazardCreditsDelta = 0;
+      let hazardHappyDelta = 0;
+      let hazardNotice: string | null = null;
+      let hazardDecision: { action: string; detail: string; impactSummary: string } | null = null;
+
+      if (weatherMode === 'thunderstorm' && Math.random() < 0.28) {
+        const netEnergy =
+          baseEvalState.resources.energyProduced - baseEvalState.resources.energyConsumed;
+        const shielded = baseEvalState.metrics.connectivityPct >= 85 && netEnergy >= 25;
+        synthAudio.playThunder();
+        if (shielded) {
+          hazardCreditsDelta = 10;
+          hazardNotice = 'Lightning Harvested! High-capacity grid captured +10 cr surge.';
+          hazardDecision = {
+            action: 'Thunderstorm Surge Harvested',
+            detail: 'Grid >= 85% & strong power reserve absorbed lightning safely.',
+            impactSummary: '+10 cr Bonus',
+          };
+        } else {
+          hazardCreditsDelta = -15;
+          hazardHappyDelta = -5;
+          hazardNotice =
+            'Lightning Strike! Weak grid (<85% Link or <25 MW Net) cost -15 cr & -5 Happiness.';
+          hazardDecision = {
+            action: 'Thunderstorm Surge Damage',
+            detail: 'Unshielded grid hit by lightning strike.',
+            impactSummary: '-15 cr · -5 Happiness',
+          };
+        }
+      } else if (weatherMode === 'meteor_shower' && Math.random() < 0.24) {
+        const nexusCount = activeTimeline.entities.filter((e) => e.type === 'portal_nexus').length;
+        const transitCount = activeTimeline.entities.filter((e) => e.type === 'transit_hub').length;
+        const shielded = nexusCount >= 1 || transitCount >= 2;
+        synthAudio.playMeteor();
+        if (shielded) {
+          awardPlayerXp(15);
+          hazardNotice = 'Orbital Shield Deflected Meteor! +15 XP & +10 Stardust Materials.';
+          hazardDecision = {
+            action: 'Meteor Fragment Vaporized',
+            detail: 'Nexus / Transit array shielded the city from crater impact.',
+            impactSummary: '+15 XP',
+          };
+        } else {
+          hazardCreditsDelta = -20;
+          hazardNotice =
+            'Crater Fragment Impact! -20 cr cleanup (build a Nexus or 2 Transit Hubs to shield).';
+          hazardDecision = {
+            action: 'Meteor Crater Cleanup',
+            detail: 'Small fragment struck outer district without Nexus/Transit shielding.',
+            impactSummary: '-20 cr Cleanup',
+          };
+        }
+      }
+
+      const finalCredits = Math.max(0, baseEvalState.resources.credits + hazardCreditsDelta);
+      const finalHappiness = Math.max(
+        5,
+        Math.min(100, baseEvalState.metrics.happiness + hazardHappyDelta),
+      );
+      const finalMetrics = {
+        ...baseEvalState.metrics,
+        happiness: finalHappiness,
+      };
+      const finalResources = {
+        ...baseEvalState.resources,
+        credits: finalCredits,
+      };
 
       const snap = {
         epoch: nextEpoch,
-        population: evalState.metrics.population,
-        credits: evalState.resources.credits,
-        energyNet: evalState.resources.energyProduced - evalState.resources.energyConsumed,
-        ecoIndex: evalState.metrics.ecoIndex,
-        connectivityPct: evalState.metrics.connectivityPct,
-        happiness: evalState.metrics.happiness,
-        buildingCount: evalState.metrics.totalBuildings,
+        population: finalMetrics.population,
+        credits: finalResources.credits,
+        energyNet: finalResources.energyProduced - finalResources.energyConsumed,
+        ecoIndex: finalMetrics.ecoIndex,
+        connectivityPct: finalMetrics.connectivityPct,
+        happiness: finalMetrics.happiness,
+        buildingCount: finalMetrics.totalBuildings,
       };
 
       updateActiveTimeline((tl) => ({
         ...tl,
-        resources: withPreservedStocks(evalState.resources, tl.resources, {
+        resources: withPreservedStocks(finalResources, tl.resources, {
           milkDelta: farmMilkGain,
           cropsDelta: farmCropsGain,
-          materialsDelta: forgeMatGain,
+          materialsDelta: forgeMatGain + weatherMatBonus,
         }),
-        metrics: evalState.metrics,
+        metrics: finalMetrics,
         snapshots: [...tl.snapshots, snap],
+        decisions: hazardDecision
+          ? [
+              ...tl.decisions,
+              {
+                id: `dec_wx_${Date.now()}`,
+                timestamp: Date.now(),
+                epoch: nextEpoch,
+                action: hazardDecision.action,
+                detail: hazardDecision.detail,
+                impactSummary: hazardDecision.impactSummary,
+              },
+            ]
+          : tl.decisions,
       }));
 
-      if (!silent) {
+      // Trigger a dynamic city event every 4 cycles if none is pending
+      if (nextEpoch % 4 === 0 && !pendingEvent) {
+        setPendingEvent(pickCityEvent(activeTimeline.era, nextEpoch));
+      }
+
+      if (hazardNotice) {
+        showNotice(hazardNotice);
+      } else if (!silent) {
         synthAudio.playRoute();
         setActionStats((s) => ({ ...s, earnedCount: s.earnedCount + 1 }));
         const farmSuffix = farmMilkGain > 0 ? ` · +${farmMilkGain} Milk · +${farmCropsGain} Crops` : '';
+        const matSuffix = weatherMatBonus > 0 ? ` · +${weatherMatBonus} Stardust Mats` : '';
         showNotice(
-          `Cycle ${nextEpoch}: ${netCreditIncome >= 0 ? '+' : ''}${netCreditIncome} cr${farmSuffix}`,
+          `Cycle ${nextEpoch}: ${netCreditIncome >= 0 ? '+' : ''}${netCreditIncome} cr${farmSuffix}${matSuffix}`,
         );
       }
     },
-    [activeTimeline, activeWorld.parameters, updateActiveTimeline, showNotice],
+    [
+      activeTimeline,
+      activeWorld.parameters,
+      weatherMode,
+      pendingEvent,
+      updateActiveTimeline,
+      awardPlayerXp,
+      showNotice,
+    ],
   );
 
-  // Passive Auto-Earn loop every 6 seconds while actively playing
+  // Passive Auto-Earn loop scaled by SimSpeed (1x = 6s, 2x = 3s, 4x = 1.5s)
   useEffect(() => {
-    if (!autoEarn || screenMode !== 'playing' || activeModal !== 'none') return;
+    if (!autoEarn || simSpeed === 0 || screenMode !== 'playing' || activeModal !== 'none') return;
+    const intervalMs = Math.round(6000 / simSpeed);
     const id = window.setInterval(() => {
       handleAdvanceEpoch(true);
-    }, 6000);
+    }, intervalMs);
     return () => clearInterval(id);
-  }, [autoEarn, screenMode, activeModal, handleAdvanceEpoch]);
+  }, [autoEarn, simSpeed, screenMode, activeModal, handleAdvanceEpoch]);
 
   const handleGrantCredits = useCallback(
     (amount: number, reason: string) => {
@@ -871,7 +1060,12 @@ export default function App() {
     [activeWorld.id],
   );
 
-  // Global keyboard shortcuts (1-8 tools, R rotate, H hide bar, Space collect, Ctrl+Z undo, Esc pause)
+  const handleRotateCamera = useCallback((dir: -1 | 1) => {
+    viewportRef.current?.rotateCameraBy(dir * (Math.PI / 4));
+    synthAudio.playRotate();
+  }, []);
+
+  // Global keyboard shortcuts (1-8 tools, R rotate, Q/E/Arrows rotate world, H hide bar, Space collect, Ctrl+Z undo, Esc pause)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement)?.tagName;
@@ -913,7 +1107,21 @@ export default function App() {
         return;
       }
       if (e.key.toLowerCase() === 'r') {
-        setPlacementRotation((r) => (r + 1) % 4);
+        if (toolMode === 'select' && selectedEntity && selectedEntity.type !== 'road') {
+          handleRotateEntity(selectedEntity.id);
+        } else {
+          setPlacementRotation((r) => {
+            const next = (r + 1) % 4;
+            const dirs = ['South (0°)', 'East (90°)', 'North (180°)', 'West (270°)'];
+            showNotice(`Placement Direction: ${dirs[next]}`);
+            return next;
+          });
+          synthAudio.playRotate();
+        }
+      } else if (e.key.toLowerCase() === 'q' || e.key === 'ArrowLeft') {
+        handleRotateCamera(-1);
+      } else if (e.key.toLowerCase() === 'e' || e.key === 'ArrowRight') {
+        handleRotateCamera(1);
       } else if (e.key.toLowerCase() === 'h') {
         setDockCollapsed((c) => !c);
       } else if (e.key === ' ') {
@@ -923,7 +1131,18 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screenMode, activeModal, handleUndo, handleAdvanceEpoch, progression.level, showNotice]);
+  }, [
+    screenMode,
+    activeModal,
+    toolMode,
+    selectedEntity,
+    handleUndo,
+    handleAdvanceEpoch,
+    handleRotateEntity,
+    handleRotateCamera,
+    progression.level,
+    showNotice,
+  ]);
 
   const handleSelectWorld = (worldId: string) => {
     const targetWorld = worlds.find((w) => w.id === worldId);
@@ -1176,18 +1395,113 @@ export default function App() {
     );
   };
 
+  useEffect(() => {
+    synthAudio.setEra(activeTimeline.era);
+  }, [activeTimeline.era]);
+
   const handleCameraPreset = (preset: CameraPreset) => {
     setCameraPreset(preset);
     setCameraPresetVersion((v) => v + 1);
     viewportRef.current?.applyCameraPreset(preset);
   };
 
-  const handleToggleMute = () => {
-    setMuted((m) => {
-      const next = !m;
-      synthAudio.setMuted(next);
-      return next;
-    });
+  // Clear CSS phone rotation automatically if the physical device rotates into landscape natively
+  useEffect(() => {
+    const onPhysOrientation = () => {
+      if (window.innerWidth > window.innerHeight && screenRotationDeg !== 0) {
+        setScreenRotationDeg(0);
+      }
+      window.setTimeout(() => viewportRef.current?.resizeNow(), 160);
+    };
+    window.addEventListener('orientationchange', onPhysOrientation);
+    return () => window.removeEventListener('orientationchange', onPhysOrientation);
+  }, [screenRotationDeg]);
+
+  const handleTogglePhoneRotate = useCallback(async () => {
+    synthAudio.playRotate();
+    const isCurrentlyRotated = screenRotationDeg !== 0 || nativeLandscapeLocked;
+
+    if (isCurrentlyRotated) {
+      setScreenRotationDeg(0);
+      setNativeLandscapeLocked(false);
+      try {
+        (screen.orientation as { unlock?: () => void })?.unlock?.();
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        }
+      } catch {
+        // Ignore browser orientation unlock restriction
+      }
+      window.setTimeout(() => viewportRef.current?.resizeNow(), 120);
+      showNotice('Normal Screen Orientation');
+      return;
+    }
+
+    let lockedNatively = false;
+    const isPortraitPhone = window.innerHeight > window.innerWidth;
+    try {
+      const rootEl = document.documentElement;
+      if (isPortraitPhone && rootEl.requestFullscreen) {
+        await rootEl.requestFullscreen();
+      }
+      const orient = screen.orientation as { lock?: (mode: string) => Promise<void> } | undefined;
+      if (isPortraitPhone && orient?.lock) {
+        await orient.lock('landscape');
+        lockedNatively = true;
+      }
+    } catch {
+      lockedNatively = false;
+      try {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+        }
+      } catch {
+        // Ignore
+      }
+    }
+
+    if (lockedNatively) {
+      setNativeLandscapeLocked(true);
+      setScreenRotationDeg(0);
+      window.setTimeout(() => viewportRef.current?.resizeNow(), 180);
+      showNotice('Phone Landscape Mode Activated');
+    } else {
+      setNativeLandscapeLocked(false);
+      setScreenRotationDeg(90);
+      window.setTimeout(() => viewportRef.current?.resizeNow(), 120);
+      showNotice('Rotated Full Game Screen (Landscape 90°)');
+    }
+  }, [screenRotationDeg, nativeLandscapeLocked, showNotice]);
+
+  const handleChangeSfxEnabled = (enabled: boolean) => {
+    synthAudio.setSfxEnabled(enabled);
+    setAudioSettings(synthAudio.getSettings());
+  };
+
+  const handleChangeSfxVolume = (volume: number) => {
+    synthAudio.setSfxVolume(volume);
+    setAudioSettings(synthAudio.getSettings());
+  };
+
+  const handleChangeBgmEnabled = (enabled: boolean) => {
+    synthAudio.setBgmEnabled(enabled);
+    setAudioSettings(synthAudio.getSettings());
+  };
+
+  const handleChangeBgmVolume = (volume: number) => {
+    synthAudio.setBgmVolume(volume);
+    setAudioSettings(synthAudio.getSettings());
+  };
+
+  const handleResetAudioDefaults = () => {
+    synthAudio.resetDefaults();
+    setAudioSettings(synthAudio.getSettings());
+  };
+
+  const handleToggleSfx = () => {
+    const next = !audioSettings.sfxEnabled;
+    handleChangeSfxEnabled(next);
+    showNotice(next ? 'Sound Effects (SFX) Enabled' : 'Sound Effects (SFX) Muted');
   };
 
   const handleSaveRecommendations = (recs: AIRecommendation[]) => {
@@ -1411,10 +1725,28 @@ export default function App() {
     showNotice,
   ]);
 
+  const isStageRotated = screenRotationDeg !== 0;
+
   return (
-    <div className="relative w-full h-[100dvh] overflow-hidden bg-[#080b12]">
+    <div
+      className={
+        isStageRotated
+          ? 'fixed top-1/2 left-1/2 overflow-hidden bg-[#080b12]'
+          : 'relative w-full h-[100dvh] overflow-hidden bg-[#080b12]'
+      }
+      style={
+        isStageRotated
+          ? {
+              width: '100dvh',
+              height: '100dvw',
+              transform: `translate(-50%, -50%) rotate(${screenRotationDeg}deg)`,
+              transformOrigin: 'center center',
+            }
+          : undefined
+      }
+    >
       {/* Isolated Three.js Canvas Mount */}
-      <div ref={canvasMountRef} className="fixed inset-0 z-0" />
+      <div ref={canvasMountRef} className="absolute inset-0 z-0" />
       <OfflineIndicator />
 
       {/* Title Screen */}
@@ -1422,9 +1754,14 @@ export default function App() {
         <TitleScreen
           worlds={worlds}
           activeWorldId={activeWorld.id}
+          screenRotated={isStageRotated || nativeLandscapeLocked}
           onSelectWorld={handleSelectWorld}
-          onEnterSimulation={() => setScreenMode('playing')}
+          onEnterSimulation={() => {
+            synthAudio.unlockAndStartMusic();
+            setScreenMode('playing');
+          }}
           onOpenWorldGenerator={() => setActiveModal('worlds')}
+          onTogglePhoneRotate={handleTogglePhoneRotate}
         />
       )}
 
@@ -1439,7 +1776,7 @@ export default function App() {
           selectedEntity={selectedEntity}
           routeStatus={routeStatus}
           canUndo={!undoStackRef.current.isEmpty()}
-          muted={muted}
+          audioSettings={audioSettings}
           dockCollapsed={dockCollapsed}
           cameraPreset={cameraPreset}
           statusBanner={statusBanner}
@@ -1464,7 +1801,16 @@ export default function App() {
             setToolMode(mode);
             if (mode !== 'route') setRouteStart(null);
           }}
-          onRotatePlacement={() => setPlacementRotation((r) => (r + 1) % 4)}
+          onRotatePlacement={() => {
+            setPlacementRotation((r) => {
+              const next = (r + 1) % 4;
+              const dirs = ['South (0°)', 'East (90°)', 'North (180°)', 'West (270°)'];
+              showNotice(`Placement Direction: ${dirs[next]}`);
+              return next;
+            });
+            synthAudio.playRotate();
+          }}
+          onRotateEntity={handleRotateEntity}
           onUndo={handleUndo}
           onAdvanceEpoch={() => handleAdvanceEpoch(false)}
           onToggleAutoEarn={() => setAutoEarn((a) => !a)}
@@ -1473,15 +1819,22 @@ export default function App() {
           onOpenGuide={() => setActiveModal('guide')}
           onUpgradeEntity={handleUpgradeEntity}
           onDeleteEntity={handleDeleteEntityById}
-          onToggleMute={handleToggleMute}
+          onOpenAudioSettings={() => {
+            synthAudio.unlockAndStartMusic();
+            setActiveModal('audio');
+          }}
+          onToggleSfx={handleToggleSfx}
           onToggleDock={() => setDockCollapsed((c) => !c)}
           onCameraPreset={handleCameraPreset}
+          onRotateCamera={handleRotateCamera}
           onChangeEra={handleChangeEra}
           onChangeThemeVariant={(variantId) =>
             updateActiveTimeline((tl) => ({ ...tl, themeVariant: variantId }))
           }
           showTrains={showTrains}
           showFlyingCars={showFlyingCars}
+          showRoadAgents={showRoadAgents}
+          screenRotated={isStageRotated || nativeLandscapeLocked}
           onToggleTrains={() =>
             setShowTrains((prev) => {
               const next = !prev;
@@ -1496,6 +1849,18 @@ export default function App() {
               return next;
             })
           }
+          onToggleRoadAgents={() =>
+            setShowRoadAgents((prev) => {
+              const next = !prev;
+              showNotice(
+                next
+                  ? 'Road Vehicles & Walking Citizens Active'
+                  : 'Road Traffic & Citizens Paused',
+              );
+              return next;
+            })
+          }
+          onTogglePhoneRotate={handleTogglePhoneRotate}
           onOpenWorlds={() => setActiveModal('worlds')}
           onSwitchToEra={(targetEra) => {
             const match = worlds.find((w) => w.era === targetEra);
@@ -1528,6 +1893,59 @@ export default function App() {
             setActiveModal('pause');
           }}
           onOpenFinale={() => setActiveModal('finale')}
+          simSpeed={simSpeed}
+          onCycleSimSpeed={() => {
+            const order: SimSpeed[] = [1, 2, 4, 0];
+            const next = order[(order.indexOf(simSpeed) + 1) % order.length];
+            setSimSpeed(next);
+            showNotice(next === 0 ? 'Simulation Paused (0×)' : `Simulation Speed: ${next}×`);
+          }}
+          weatherMode={weatherMode}
+          onSelectWeatherMode={(next) => {
+            setWeatherMode(next);
+            if (next === 'thunderstorm') {
+              synthAudio.playThunder();
+            } else if (next === 'meteor_shower') {
+              synthAudio.playMeteor();
+            } else {
+              synthAudio.playRoute();
+            }
+            const wp = WEATHER_PROFILES[next];
+            showNotice(`${wp.label}: ${wp.buffSummary} (${wp.hazardSummary})`);
+          }}
+          atmosphericFog={atmosphericFog}
+          onToggleAtmosphericFog={() => {
+            setAtmosphericFog((prev) => {
+              const next = !prev;
+              synthAudio.playRoute();
+              showNotice(
+                next
+                  ? 'Atmospheric Fog ON across Rain, Storm, Snow, Aurora & Meteor Shower'
+                  : 'Atmospheric Fog OFF (Crisp Clear Horizon)',
+              );
+              return next;
+            });
+          }}
+          showSynergyOverlay={showSynergyOverlay}
+          onToggleSynergyOverlay={() => {
+            setShowSynergyOverlay((prev) => {
+              const next = !prev;
+              showNotice(
+                next
+                  ? '3D Synergy Heatmap ON (Green = Best Adjacency)'
+                  : '3D Synergy Heatmap OFF',
+              );
+              return next;
+            });
+          }}
+          synergyMap={synergyInfo.map}
+          pendingEvent={pendingEvent}
+          onOpenCityEvent={() => {
+            if (!pendingEvent) {
+              setPendingEvent(pickCityEvent(activeTimeline.era, activeTimeline.metrics.epoch));
+            }
+            setActiveModal('event');
+          }}
         />
       )}
 
@@ -1651,10 +2069,15 @@ export default function App() {
           <PauseModal
             worldName={activeWorld.name}
             saveStatus={saveStatus}
+            audioSettings={audioSettings}
             onResume={() => setActiveModal('none')}
             onSaveNow={() => {
               persistWorlds(worlds);
               setSaveStatus('Saved all worlds & timelines to persistent storage.');
+            }}
+            onOpenAudioSettings={() => {
+              synthAudio.unlockAndStartMusic();
+              setActiveModal('audio');
             }}
             onOpenWorlds={() => setActiveModal('worlds')}
             onOpenFinale={() => setActiveModal('finale')}
@@ -1662,6 +2085,20 @@ export default function App() {
               setActiveModal('none');
               setScreenMode('title');
             }}
+          />
+        )}
+
+        {activeModal === 'audio' && (
+          <AudioSettingsModal
+            settings={audioSettings}
+            era={activeTimeline.era}
+            onChangeSfxEnabled={handleChangeSfxEnabled}
+            onChangeSfxVolume={handleChangeSfxVolume}
+            onChangeBgmEnabled={handleChangeBgmEnabled}
+            onChangeBgmVolume={handleChangeBgmVolume}
+            onTestSfx={() => synthAudio.playTestSfx()}
+            onResetDefaults={handleResetAudioDefaults}
+            onClose={() => setActiveModal('none')}
           />
         )}
 
@@ -1679,6 +2116,55 @@ export default function App() {
               setActiveModal('none');
               setScreenMode('title');
             }}
+          />
+        )}
+
+        {activeModal === 'event' && pendingEvent && (
+          <CityEventModal
+            event={pendingEvent}
+            currentCredits={activeTimeline.resources.credits}
+            onChoose={(choice: CityEventChoice) => {
+              updateActiveTimeline((tl) => ({
+                ...tl,
+                resources: {
+                  ...tl.resources,
+                  credits: Math.max(0, tl.resources.credits + (choice.creditsDelta ?? 0)),
+                  milkStock: Math.max(0, (tl.resources.milkStock ?? 0) + (choice.milkDelta ?? 0)),
+                  cropsStock: Math.max(0, (tl.resources.cropsStock ?? 0) + (choice.cropsDelta ?? 0)),
+                  materials: Math.max(0, tl.resources.materials + (choice.materialsDelta ?? 0)),
+                },
+                metrics: {
+                  ...tl.metrics,
+                  happiness: Math.max(
+                    10,
+                    Math.min(100, tl.metrics.happiness + (choice.happinessDelta ?? 0)),
+                  ),
+                  ecoIndex: Math.max(
+                    5,
+                    Math.min(100, tl.metrics.ecoIndex + (choice.ecoDelta ?? 0)),
+                  ),
+                },
+                decisions: [
+                  ...tl.decisions,
+                  {
+                    id: `dec_evt_${Date.now()}`,
+                    timestamp: Date.now(),
+                    epoch: tl.metrics.epoch,
+                    action: `${pendingEvent.title}: ${choice.label}`,
+                    detail: choice.effectText,
+                    impactSummary: 'City Event Decision Applied',
+                  },
+                ],
+              }));
+              if (choice.xpReward) {
+                awardPlayerXp(choice.xpReward);
+              }
+              synthAudio.playBranch();
+              showNotice(`Decision Applied: ${choice.label}`);
+              setPendingEvent(null);
+              setActiveModal('none');
+            }}
+            onDismiss={() => setActiveModal('none')}
           />
         )}
       </Suspense>

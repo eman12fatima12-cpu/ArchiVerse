@@ -1,10 +1,12 @@
-import { BUILDING_SPECS, coordKey, GRID_SIZE } from '../data/presets';
+import { BUILDING_SPECS, coordKey, GRID_SIZE, WEATHER_PROFILES } from '../data/presets';
 import {
   CityMetrics,
   CityResources,
   DSASnapshot,
   PlacedEntity,
+  TileSynergyInfo,
   TimelineNode,
+  WeatherMode,
   WorldParameters,
   WorldRecord,
 } from '../types/archiverse';
@@ -247,11 +249,108 @@ export function buildDSAWorldContext(
   };
 }
 
+export function computeTileSynergies(
+  entities: PlacedEntity[],
+): { map: Record<string, TileSynergyInfo>; totalCreditBonus: number; totalEcoBonus: number; totalHappyBonus: number } {
+  const map: Record<string, TileSynergyInfo> = {};
+  let totalCreditBonus = 0;
+  let totalEcoBonus = 0;
+  let totalHappyBonus = 0;
+
+  for (let i = 0; i < entities.length; i += 1) {
+    const a = entities[i];
+    const key = coordKey(a.gx, a.gz);
+    if (a.type === 'road') {
+      map[key] = {
+        coordKey: key,
+        gx: a.gx,
+        gz: a.gz,
+        score: 1,
+        creditBonus: 0,
+        summary: 'Active Transit Corridor',
+      };
+      continue;
+    }
+
+    let score = 0;
+    let creditBonus = 0;
+    const notes: string[] = [];
+    let hasRoadAdj = false;
+    let nearGreen = false;
+    let nearFarm = false;
+    let nearMilkShop = false;
+    let nearIndustry = false;
+    let nearTransit = false;
+
+    for (let j = 0; j < entities.length; j += 1) {
+      if (i === j) continue;
+      const b = entities[j];
+      const dist = Math.abs(a.gx - b.gx) + Math.abs(a.gz - b.gz);
+      if (dist > 2) continue;
+
+      if (dist === 1 && b.type === 'road') hasRoadAdj = true;
+      if (b.type === 'park' || b.type === 'tree_garden' || b.type === 'zoo') nearGreen = true;
+      if (b.type === 'farm') nearFarm = true;
+      if (b.type === 'milk_shop') nearMilkShop = true;
+      if (b.type === 'industrial') nearIndustry = true;
+      if (b.type === 'transit_hub' || b.type === 'portal_nexus') nearTransit = true;
+    }
+
+    if (hasRoadAdj) {
+      score += 1;
+      notes.push('Road Linked');
+    } else if (entities.length > 2) {
+      score -= 1;
+      notes.push('Needs Road');
+    }
+
+    if ((a.type === 'milk_shop' && nearFarm) || (a.type === 'farm' && nearMilkShop)) {
+      score += 1;
+      creditBonus += 14;
+      totalHappyBonus += 1;
+      notes.push('Dairy Supply +14 cr');
+    }
+    if (a.type === 'residential' && nearGreen) {
+      score += 1;
+      totalHappyBonus += 2;
+      notes.push('Green Living +Happy');
+    }
+    if ((a.type === 'commercial' || a.type === 'mall' || a.type === 'food_street') && (hasRoadAdj || nearTransit)) {
+      score += 1;
+      creditBonus += nearTransit ? 18 : 10;
+      notes.push(nearTransit ? 'Hub Trade +18 cr' : 'Market Footfall +10 cr');
+    }
+    if (a.type === 'residential' && nearIndustry && !nearGreen) {
+      score -= 1;
+      totalEcoBonus -= 2;
+      notes.push('Industry Smog (Add Park)');
+    }
+    if ((a.type === 'park' || a.type === 'tree_garden') && nearIndustry) {
+      score += 1;
+      totalEcoBonus += 3;
+      notes.push('Eco Buffer +3');
+    }
+
+    totalCreditBonus += creditBonus;
+    map[key] = {
+      coordKey: key,
+      gx: a.gx,
+      gz: a.gz,
+      score: Math.max(-1, Math.min(3, score)),
+      creditBonus,
+      summary: notes.length > 0 ? notes.join(' · ') : 'Standard Zone',
+    };
+  }
+
+  return { map, totalCreditBonus, totalEcoBonus, totalHappyBonus };
+}
+
 export function evaluateCityState(
   entities: PlacedEntity[],
   params: WorldParameters,
   currentCredits: number,
   currentEpoch: number,
+  weather: WeatherMode = 'clear',
 ): { resources: CityResources; metrics: CityMetrics; isolatedCoords: Array<{ gx: number; gz: number }> } {
   const hash = new CustomHashTable<PlacedEntity>(128);
   const graph = new CustomGraph();
@@ -334,9 +433,16 @@ export function evaluateCityState(
     else isolatedCoords.push({ gx: b.gx, gz: b.gz });
   }
 
+  const synergy = computeTileSynergies(entities);
+  const weatherProfile = WEATHER_PROFILES[weather] || WEATHER_PROFILES.clear;
+  energyProduced += weatherProfile.energyBonus;
+  const weatherEco = weatherProfile.ecoDelta;
+  const weatherHappy = weatherProfile.happyDelta;
+  const weatherWater = weatherProfile.waterDelta;
+
   const connectivityPct =
     buildings.length === 0 ? 100 : Math.round((connectedBuildings / buildings.length) * 100);
-  const ecoIndex = Math.max(5, Math.min(100, Math.round(ecoAccumulator)));
+  const ecoIndex = Math.max(5, Math.min(100, Math.round(ecoAccumulator + synergy.totalEcoBonus + weatherEco)));
   const energyRatio = energyProduced >= energyConsumed ? 1 : energyProduced / Math.max(1, energyConsumed);
   const taxPenalty = Math.max(0, (params.taxRate - 12) * 0.9);
   const dairyHappiness = farmCount > 0 && milkShopCount > 0 ? 5 : 0;
@@ -350,7 +456,9 @@ export function evaluateCityState(
           connectivityPct * 0.22 +
           energyRatio * 14 +
           transitBonus +
-          dairyHappiness -
+          dairyHappiness +
+          Math.min(8, synergy.totalHappyBonus) +
+          weatherHappy -
           taxPenalty,
       ),
     ),
@@ -365,7 +473,7 @@ export function evaluateCityState(
   );
 
   const greenCount = entities.filter((e) => e.type === 'park' || e.type === 'tree_garden').length;
-  const waterSupply = Math.max(25, Math.min(100, Math.round(92 - buildings.length * 0.9 + greenCount * 4)));
+  const waterSupply = Math.max(25, Math.min(100, Math.round(92 - buildings.length * 0.9 + greenCount * 4 + weatherWater)));
 
   return {
     resources: {
@@ -437,6 +545,7 @@ export function rankWorldsWithMergeSort(worlds: WorldRecord[]): WorldRecord[] {
 export function computeProjectedEpochCredits(
   entities: PlacedEntity[],
   taxRate: number,
+  weather: WeatherMode = 'clear',
 ): number {
   let raw = 0;
   let farms = 0;
@@ -449,9 +558,16 @@ export function computeProjectedEpochCredits(
     if (ent.type === 'farm') farms += 1;
     if (ent.type === 'milk_shop') milkShops += 1;
   }
+  const synergy = computeTileSynergies(entities);
+  raw += synergy.totalCreditBonus;
   // Farm -> Milk Shop fresh dairy supply synergy (+18 cr per shop when farm exists)
   if (farms > 0 && milkShops > 0) {
     raw += milkShops * 18;
+  }
+  if (weather === 'rain' && farms > 0) {
+    raw += farms * 8;
+  } else {
+    raw += WEATHER_PROFILES[weather]?.creditsBonus ?? 0;
   }
   const taxMultiplier = taxRate / 12;
   return Math.round(raw * taxMultiplier);

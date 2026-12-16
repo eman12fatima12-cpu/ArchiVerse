@@ -2,6 +2,7 @@ import 'dotenv/config';
 import compression from 'compression';
 import express from 'express';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -220,9 +221,15 @@ Provide practical placement coordinates inside the 16x16 grid (0..15) if relevan
     }
   });
 
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: { server: httpServer },
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -245,7 +252,7 @@ Provide practical placement coordinates inside the 16x16 grid (0..15) if relevan
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`ArchiVerse AI server listening on http://localhost:${PORT}`);
   });
 }

@@ -15,6 +15,7 @@ export interface AnimatedPartHandles {
   portalRings: THREE.Object3D[];
   portalCores: THREE.Object3D[];
   swings: THREE.Object3D[];
+  holos: THREE.Object3D[];
 }
 
 function addContactPad(group: THREE.Group, textures: ProceduralTexturePack, size = 1.9): void {
@@ -53,6 +54,84 @@ function makeBeveledBlock(w: number, h: number, d: number, bevel = 0.04): THREE.
   return geo;
 }
 
+function addHoloBillboard(
+  group: THREE.Group,
+  tex: THREE.Texture,
+  width: number,
+  height: number,
+  x: number,
+  y: number,
+  z: number,
+  rotY: number,
+  accentHex: number,
+  isNight: boolean,
+  trimMat: THREE.Material,
+  animHandles: AnimatedPartHandles,
+  mountY?: number,
+): void {
+  const baseY = mountY ?? y - height * 0.5 - 0.14;
+  const strutH = Math.max(0.06, y - height * 0.5 - baseY);
+
+  // Twin physical stanchion posts anchoring display cleanly to structure
+  for (let side = -1; side <= 1; side += 2) {
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.016, 0.02, strutH, 6),
+      trimMat,
+    );
+    const px = Math.cos(rotY) * (side * width * 0.32);
+    const pz = -Math.sin(rotY) * (side * width * 0.32);
+    post.position.set(x + px, baseY + strutH * 0.5, z + pz);
+    group.add(post);
+  }
+
+  // Sleek slim projector bar
+  const emitterStrip = new THREE.Mesh(
+    new THREE.BoxGeometry(width * 0.74, 0.024, 0.04),
+    new THREE.MeshStandardMaterial({
+      color: accentHex,
+      emissive: new THREE.Color(accentHex),
+      emissiveIntensity: isNight ? 0.85 : 0.35,
+    }),
+  );
+  emitterStrip.position.set(x, y - height * 0.5 - 0.03, z);
+  emitterStrip.rotation.y = rotY;
+  group.add(emitterStrip);
+
+  // Floating Hologram Container animated smoothly in CityViewport
+  const holoWrap = new THREE.Group();
+  holoWrap.position.set(x, y, z);
+  holoWrap.rotation.y = rotY;
+  holoWrap.userData.baseY = y;
+
+  const panelMat = new THREE.MeshBasicMaterial({
+    map: tex,
+    transparent: true,
+    opacity: isNight ? 0.92 : 0.68,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const panel = new THREE.Mesh(new THREE.PlaneGeometry(width, height), panelMat);
+  holoWrap.add(panel);
+
+  if (isNight) {
+    const aura = new THREE.Mesh(
+      new THREE.PlaneGeometry(width * 1.06, height * 1.08),
+      new THREE.MeshBasicMaterial({
+        color: accentHex,
+        transparent: true,
+        opacity: 0.11,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    holoWrap.add(aura);
+  }
+
+  group.add(holoWrap);
+  animHandles.holos.push(holoWrap);
+}
+
 export function createRoadMesh(
   neighbors: RoadNeighbors,
   era: EraTheme,
@@ -78,7 +157,7 @@ export function createRoadMesh(
   const stripeMat = new THREE.MeshStandardMaterial({
     color: isCyber ? new THREE.Color(era.accentHex) : isOld ? 0xa3927c : 0xd4a72c,
     emissive: isCyber ? new THREE.Color(era.accentHex) : new THREE.Color(0x000000),
-    emissiveIntensity: isCyber ? (era.isNight ? 1.15 : 0.35) : 0,
+    emissiveIntensity: isCyber ? (era.isNight ? 0.55 : 0.3) : 0,
     roughness: isOld ? 0.9 : 0.5,
     metalness: 0.1,
   });
@@ -121,24 +200,117 @@ export function createRoadMesh(
   if (neighbors.west) addArm(-1, 0, true);
 
   if (isOld) {
-    // Historic cobblestone streetlamp corner bollard
+    // Historic cobblestone streetlamp corner bollard + warm night glow halo & pool
     const postMat = new THREE.MeshStandardMaterial({ color: 0x292524, roughness: 0.55, metalness: 0.6 });
     const lanternMat = new THREE.MeshStandardMaterial({
       color: 0xfef3c7,
       emissive: new THREE.Color(0xf59e0b),
-      emissiveIntensity: era.isNight ? 1.2 : 0.2,
+      emissiveIntensity: era.isNight ? 2.2 : 0.2,
     });
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.42, 6), postMat);
-    post.position.set(0.76, 0.24, 0.76);
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.44, 6), postMat);
+    post.position.set(0.76, 0.25, 0.76);
     group.add(post);
-    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.1, 0.09), lanternMat);
-    bulb.position.set(0.76, 0.48, 0.76);
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.11, 0.095), lanternMat);
+    bulb.position.set(0.76, 0.5, 0.76);
     group.add(bulb);
+
+    if (era.isNight) {
+      const halo = new THREE.Mesh(
+        new THREE.SphereGeometry(0.13, 10, 8),
+        new THREE.MeshBasicMaterial({
+          color: 0xfbbf24,
+          transparent: true,
+          opacity: 0.36,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      halo.position.set(0.76, 0.5, 0.76);
+      group.add(halo);
+
+      const pool = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.38, 1.38),
+        new THREE.MeshBasicMaterial({
+          map: textures.lampBeamGlow,
+          color: 0xfbbf24,
+          transparent: true,
+          opacity: 0.38,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.set(0.56, 0.068, 0.56);
+      group.add(pool);
+    }
   } else {
     // Center intersection hub dot / cyber node
     const centerCap = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.014, 0.22), stripeMat);
     centerCap.position.y = 0.07;
     group.add(centerCap);
+
+    // Modern / New Era Cantilevered Street Lamp Post + Illuminated Bulb, Soft Halo & Road Light Pool
+    const poleMat = new THREE.MeshStandardMaterial({
+      color: isCyber ? 0x334155 : 0x475569,
+      roughness: 0.35,
+      metalness: 0.75,
+    });
+    const beamColor = isCyber ? 0x93c5fd : 0xfde68a;
+    const headMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: new THREE.Color(beamColor),
+      emissiveIntensity: era.isNight ? 2.4 : 0.25,
+      roughness: 0.18,
+    });
+
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.028, 0.92, 7), poleMat);
+    pole.position.set(0.78, 0.49, 0.78);
+    group.add(pole);
+
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.025, 0.036), poleMat);
+    arm.position.set(0.7, 0.94, 0.7);
+    arm.rotation.y = -Math.PI / 4;
+    group.add(arm);
+
+    const lampHead = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.028, 0.065), poleMat);
+    lampHead.position.set(0.62, 0.925, 0.62);
+    lampHead.rotation.y = -Math.PI / 4;
+    group.add(lampHead);
+
+    const lampBulb = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), headMat);
+    lampBulb.position.set(0.6, 0.895, 0.6);
+    group.add(lampBulb);
+
+    if (era.isNight) {
+      const bulbHalo = new THREE.Mesh(
+        new THREE.SphereGeometry(0.13, 10, 8),
+        new THREE.MeshBasicMaterial({
+          color: beamColor,
+          transparent: true,
+          opacity: 0.38,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      bulbHalo.position.set(0.6, 0.895, 0.6);
+      group.add(bulbHalo);
+
+      // Soft road & sidewalk light pool directly beneath lamp
+      const lightPool = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.58, 1.58),
+        new THREE.MeshBasicMaterial({
+          map: textures.lampBeamGlow,
+          color: beamColor,
+          transparent: true,
+          opacity: isCyber ? 0.38 : 0.36,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      lightPool.rotation.x = -Math.PI / 2;
+      lightPool.position.set(0.46, 0.072, 0.46);
+      group.add(lightPool);
+    }
   }
 
   return group;
@@ -152,7 +324,13 @@ export function createBuildingGroup(
 ): THREE.Group {
   const group = new THREE.Group();
   const isNight = era.isNight;
-  const windowTex = isNight ? textures.windowNight : textures.windowDay;
+  const isNewEra = era.id === 'neo_cyber';
+  const isOldEra = era.id === 'prime_classical';
+  const windowTex = isNight
+    ? isNewEra
+      ? textures.windowCyberNight
+      : textures.windowNight
+    : textures.windowDay;
 
   addContactPad(group, textures, 1.95);
 
@@ -168,7 +346,7 @@ export function createBuildingGroup(
             : 0x334155,
     map: textures.brickStone,
     roughness: 0.82,
-    metalness: era.id === 'neo_cyber' ? 0.25 : 0.05,
+    metalness: era.id === 'neo_cyber' ? 0.28 : 0.05,
   });
 
   const trimMat = new THREE.MeshStandardMaterial({
@@ -185,17 +363,31 @@ export function createBuildingGroup(
     color: era.buildingGlass
       ? new THREE.Color(era.buildingGlass)
       : isNight
-        ? 0x38bdf8
+        ? 0x26466d
         : 0xbae6fd,
     map: windowTex,
     emissive: isNight
-      ? new THREE.Color(era.buildingEmissive || era.accentHex)
+      ? new THREE.Color(isNewEra ? 0xffffff : era.buildingEmissive || era.accentHex)
       : new THREE.Color(0x000000),
-    emissiveIntensity: isNight ? 0.52 : 0,
-    roughness: 0.18,
+    emissiveMap: isNight ? windowTex : null,
+    emissiveIntensity: isNight ? (isNewEra ? 0.72 : 0.65) : 0,
+    roughness: 0.2,
     metalness: 0.42,
     clearcoat: 0.9,
-    clearcoatRoughness: 0.12,
+    clearcoatRoughness: 0.14,
+  });
+
+  // Clean un-textured translucent architectural glass for domes, vaults & skylights
+  const clearGlassMat = new THREE.MeshPhysicalMaterial({
+    color: isNight ? 0x3b76a3 : 0x8fd3f4,
+    emissive: isNight ? new THREE.Color(0x0c4a6e) : new THREE.Color(0x000000),
+    emissiveIntensity: isNight ? 0.18 : 0,
+    roughness: 0.12,
+    metalness: 0.3,
+    clearcoat: 1,
+    clearcoatRoughness: 0.08,
+    transparent: true,
+    opacity: 0.72,
   });
 
   const foliageMat = new THREE.MeshStandardMaterial({
@@ -218,35 +410,33 @@ export function createBuildingGroup(
     metalness: era.id === 'neo_cyber' ? 0.55 : 0.1,
   });
 
-  const isNewEra = era.id === 'neo_cyber';
-  const isOldEra = era.id === 'prime_classical';
-
   const neonCyanMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(era.accentHex),
     emissive: new THREE.Color(era.accentHex),
-    emissiveIntensity: isNight ? 1.25 : 0.42,
-    roughness: 0.28,
+    emissiveIntensity: isNight ? 0.62 : 0.35,
+    roughness: 0.25,
     metalness: 0.55,
   });
 
   const neonSecondaryMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(era.portalColorB),
     emissive: new THREE.Color(era.portalColorB),
-    emissiveIntensity: isNight ? 1.15 : 0.35,
-    roughness: 0.28,
+    emissiveIntensity: isNight ? 0.58 : 0.3,
+    roughness: 0.25,
     metalness: 0.5,
   });
 
   if (type === 'residential') {
     if (isNewEra) {
-      // Advanced Tech: Architectural Pearl-Ceramic Habitat Pods + Subtle Window Mullions
+      // Advanced Tech: Architectural Slate-Ceramic Habitat Pods with Crisp Glowing Window Rows
       const habBodyMat = new THREE.MeshStandardMaterial({
-        color: isNight ? 0xb6c2cf : 0xe4e9ef,
+        color: isNight ? 0x45586e : 0xe4e9ef,
         map: windowTex,
-        emissive: new THREE.Color(0xfbbf24),
-        emissiveIntensity: isNight ? 0.42 : 0.04,
+        emissive: isNight ? new THREE.Color(0xffffff) : new THREE.Color(0xfbbf24),
+        emissiveMap: isNight ? windowTex : null,
+        emissiveIntensity: isNight ? 0.72 : 0.04,
         roughness: 0.38,
-        metalness: 0.28,
+        metalness: 0.32,
       });
 
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.94, 0.24, 6), stoneMat);
@@ -260,7 +450,7 @@ export function createBuildingGroup(
       pod1.castShadow = true;
       group.add(pod1);
 
-      const haloRing = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.04, 8, 6), neonSecondaryMat);
+      const haloRing = new THREE.Mesh(new THREE.TorusGeometry(0.69, 0.028, 8, 6), neonSecondaryMat);
       haloRing.rotation.x = Math.PI / 2;
       haloRing.position.set(-0.12, 1.42, -0.08);
       group.add(haloRing);
@@ -270,9 +460,14 @@ export function createBuildingGroup(
       pod2.castShadow = true;
       group.add(pod2);
 
-      const roofCap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.1, 6), neonCyanMat);
+      const roofCap = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.46, 0.1, 6), trimMat);
       roofCap.position.set(0.32, 2.1, 0.28);
       group.add(roofCap);
+
+      const roofTrim = new THREE.Mesh(new THREE.TorusGeometry(0.44, 0.02, 6, 6), neonCyanMat);
+      roofTrim.rotation.x = Math.PI / 2;
+      roofTrim.position.set(0.32, 2.08, 0.28);
+      group.add(roofTrim);
 
       const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.05, 0.52, 6), trimMat);
       antenna.position.set(0.32, 2.38, 0.28);
@@ -424,7 +619,7 @@ export function createBuildingGroup(
 
   if (type === 'commercial') {
     if (isNewEra) {
-      // Advanced Tech: Tapered Cyber-Monolith Skyscraper + Diagonal Exo-Fins + Holo Halo
+      // Advanced Tech: Sleek Glass & Titanium Sky-Monolith + Crown Halo + Podium Plaza Display
       const podium = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 1.05, 0.45, 8), stoneMat);
       podium.position.y = 0.225;
       podium.castShadow = true;
@@ -438,20 +633,50 @@ export function createBuildingGroup(
 
       for (let i = 0; i < 4; i += 1) {
         const angle = (i * Math.PI) / 2;
-        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 3.5, 0.14), neonCyanMat);
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.09, 3.5, 0.14), trimMat);
         fin.position.set(Math.cos(angle) * 0.62, 2.1, Math.sin(angle) * 0.62);
         fin.lookAt(0, 2.1, 0);
+        fin.castShadow = true;
         group.add(fin);
+
+        const finAccent = new THREE.Mesh(new THREE.BoxGeometry(0.025, 3.38, 0.025), neonCyanMat);
+        finAccent.position.set(Math.cos(angle) * 0.69, 2.1, Math.sin(angle) * 0.69);
+        finAccent.lookAt(0, 2.1, 0);
+        group.add(finAccent);
       }
 
-      const holoRing = new THREE.Mesh(new THREE.TorusGeometry(0.54, 0.05, 10, 24), neonCyanMat);
+      const holoRing = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.032, 10, 24), neonCyanMat);
       holoRing.rotation.x = Math.PI / 2;
-      holoRing.position.y = 3.95;
+      holoRing.position.y = 3.94;
       group.add(holoRing);
 
       const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.08, 1.15, 8), trimMat);
       spire.position.y = 4.45;
       group.add(spire);
+
+      const beacon = new THREE.Mesh(
+        new THREE.SphereGeometry(0.07, 10, 8),
+        neonCyanMat,
+      );
+      beacon.position.y = 5.04;
+      group.add(beacon);
+
+      // Upright architectural tower marquee mounted on front podium parapet
+      addHoloBillboard(
+        group,
+        textures.holoBillboardA,
+        0.92,
+        0.34,
+        0,
+        0.72,
+        0.84,
+        0,
+        0x38bdf8,
+        isNight,
+        trimMat,
+        animHandles,
+        0.45,
+      );
       return group;
     }
 
@@ -843,7 +1068,7 @@ export function createBuildingGroup(
     group.add(pad);
 
     if (isNewEra) {
-      // Advanced Tech: Quantum Fusion Tokamak Core with rotating plasma ring
+      // Advanced Tech: Quantum Fusion Tokamak Core with balanced plasma ring
       const baseRing = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.78, 0.26, 12), trimMat);
       baseRing.position.y = 0.25;
       baseRing.castShadow = true;
@@ -858,7 +1083,7 @@ export function createBuildingGroup(
         group.add(coil);
       }
 
-      const plasmaRing = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.09, 12, 24), neonCyanMat);
+      const plasmaRing = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.055, 12, 24), neonCyanMat);
       plasmaRing.rotation.x = Math.PI / 2;
       plasmaRing.position.y = 1.05;
       group.add(plasmaRing);
@@ -866,9 +1091,11 @@ export function createBuildingGroup(
       const fusionSphere = new THREE.Mesh(
         new THREE.SphereGeometry(0.24, 16, 12),
         new THREE.MeshStandardMaterial({
-          color: 0xffffff,
-          emissive: new THREE.Color(era.portalColorB),
-          emissiveIntensity: 1.5,
+          color: 0xa5f3fc,
+          emissive: new THREE.Color(era.accentHex),
+          emissiveIntensity: isNight ? 0.85 : 0.55,
+          roughness: 0.18,
+          metalness: 0.2,
         }),
       );
       fusionSphere.position.y = 1.05;
@@ -1045,6 +1272,22 @@ export function createBuildingGroup(
       const dronePad = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.42, 0.06, 16), trimMat);
       dronePad.position.set(0, 1.02, 0);
       group.add(dronePad);
+
+      addHoloBillboard(
+        group,
+        textures.holoBillboardC,
+        0.86,
+        0.36,
+        0,
+        1.32,
+        0.18,
+        0,
+        0x38bdf8,
+        isNight,
+        trimMat,
+        animHandles,
+        1.05,
+      );
     } else {
       const tower = new THREE.Mesh(makeBeveledBlock(0.46, 1.65, 0.46, 0.02), stoneMat);
       tower.position.set(-0.56, 0.22, -0.56);
@@ -1198,23 +1441,23 @@ export function createBuildingGroup(
     }
 
     if (isNewEra) {
-      // New Era Grand Shopping Mall: Champagne-Silver Facade, Illuminated Amber Retail Windows & Architectural Fascia
-      const neonPinkMat = new THREE.MeshStandardMaterial({
-        color: 0xbe185d,
-        emissive: new THREE.Color(0xdb2777),
-        emissiveIntensity: isNight ? 1.1 : 0.32,
+      // New Era Grand Shopping Mall: Champagne-Silver Facade, Illuminated Amber Retail Windows & Sleek Architectural Fascia
+      const mallAccentMat = new THREE.MeshStandardMaterial({
+        color: 0x0284c7,
+        emissive: new THREE.Color(0x38bdf8),
+        emissiveIntensity: isNight ? 0.65 : 0.24,
         roughness: 0.3,
       });
       const shopGlowMat = new THREE.MeshStandardMaterial({
         color: 0xfef3c7,
         emissive: new THREE.Color(0xfbbf24),
-        emissiveIntensity: isNight ? 0.95 : 0.25,
+        emissiveIntensity: isNight ? 0.68 : 0.22,
         roughness: 0.25,
       });
       const mallFacadeMat = new THREE.MeshStandardMaterial({
-        color: 0xcfd7e3,
+        color: isNight ? 0x64748b : 0xcfd7e3,
         roughness: 0.45,
-        metalness: 0.22,
+        metalness: 0.28,
       });
 
       const podium = new THREE.Mesh(makeBeveledBlock(1.94, 0.16, 1.94, 0.03), stoneMat);
@@ -1252,8 +1495,8 @@ export function createBuildingGroup(
         group.add(pilaster);
       }
 
-      // Front Protruding Glass Entrance Vestibule + Supported Canopy
-      const vestibule = new THREE.Mesh(makeBeveledBlock(0.84, 0.56, 0.3, 0.02), glassMat);
+      // Front Protruding Clear Glass Entrance Vestibule + Supported Canopy
+      const vestibule = new THREE.Mesh(makeBeveledBlock(0.84, 0.56, 0.3, 0.02), clearGlassMat);
       vestibule.position.set(0, 0.16, 0.62);
       vestibule.castShadow = true;
       group.add(vestibule);
@@ -1269,39 +1512,56 @@ export function createBuildingGroup(
         group.add(col);
       }
 
-      // Flush Glowing Mall Facade Marquee Signboard (mounted directly on building front parapet)
+      // Flush Glowing Mall Facade Marquee Signboard
       const marqueeBack = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.22, 0.08), trimMat);
       marqueeBack.position.set(0, 0.98, 0.54);
       group.add(marqueeBack);
 
-      const marqueeNeonTop = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.06, 0.09), neonPinkMat);
-      marqueeNeonTop.position.set(0, 1.03, 0.55);
-      group.add(marqueeNeonTop);
+      const marqueeTop = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.09), shopGlowMat);
+      marqueeTop.position.set(0, 1.03, 0.55);
+      group.add(marqueeTop);
 
-      const marqueeNeonBot = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.05, 0.09), neonCyanMat);
-      marqueeNeonBot.position.set(0, 0.93, 0.55);
-      group.add(marqueeNeonBot);
+      const marqueeBot = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.045, 0.09), mallAccentMat);
+      marqueeBot.position.set(0, 0.93, 0.55);
+      group.add(marqueeBot);
 
-      // Flush Rooftop Clerestory + Curved Glass Skylight Barrel Vault
+      // Flush Rooftop Clerestory + Smooth Curved Crystal Glass Skylight Barrel Vault
       const roofClerestory = new THREE.Mesh(makeBeveledBlock(1.24, 0.28, 0.92, 0.02), stoneMat);
       roofClerestory.position.set(0, 1.08, -0.14);
       roofClerestory.castShadow = true;
       group.add(roofClerestory);
 
       const skylightVault = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.42, 0.42, 1.12, 14, 1, false, 0, Math.PI),
-        glassMat,
+        new THREE.CylinderGeometry(0.42, 0.42, 1.12, 16, 1, false, 0, Math.PI),
+        clearGlassMat,
       );
       skylightVault.rotation.z = Math.PI / 2;
       skylightVault.position.set(0, 1.36, -0.14);
       group.add(skylightVault);
 
       for (let rx = -0.45; rx <= 0.46; rx += 0.45) {
-        const archRib = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.028, 8, 16, Math.PI), neonCyanMat);
+        const archRib = new THREE.Mesh(new THREE.TorusGeometry(0.43, 0.025, 8, 16, Math.PI), trimMat);
         archRib.rotation.y = Math.PI / 2;
         archRib.position.set(rx, 1.36, -0.14);
         group.add(archRib);
       }
+
+      // Grounded Rooftop Architectural Marquee mounted atop Mall Front Parapet
+      addHoloBillboard(
+        group,
+        textures.holoBillboardB,
+        1.08,
+        0.4,
+        0,
+        1.38,
+        0.54,
+        0,
+        0x38bdf8,
+        isNight,
+        trimMat,
+        animHandles,
+        1.09,
+      );
 
       return group;
     }
@@ -1460,14 +1720,14 @@ export function createBuildingGroup(
     if (isNewEra) {
       // New Era Modern Neon Food Street Promenade: Sleek Side Kitchen Pavilions, Grounded Bistro Umbrellas & Connected Light Arches
       const neonOrange = new THREE.MeshStandardMaterial({
-        color: 0xfb923c,
-        emissive: new THREE.Color(0xf97316),
-        emissiveIntensity: 1.4,
+        color: 0xf59e0b,
+        emissive: new THREE.Color(0xd97706),
+        emissiveIntensity: isNight ? 0.72 : 0.25,
       });
-      const neonPink = new THREE.MeshStandardMaterial({
-        color: 0xf472b6,
-        emissive: new THREE.Color(0xec4899),
-        emissiveIntensity: 1.35,
+      const neonGold = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: new THREE.Color(0x0284c7),
+        emissiveIntensity: isNight ? 0.68 : 0.25,
       });
 
       // Glowing inlaid central promenade stripe
@@ -1481,7 +1741,7 @@ export function createBuildingGroup(
 
       // Left & Right Sleek Glass-and-Steel Street-Food Kitchen Rows
       const sideRows = [
-        { x: -0.68, signA: neonOrange, signB: neonPink },
+        { x: -0.68, signA: neonOrange, signB: neonGold },
         { x: 0.68, signA: neonCyanMat, signB: neonOrange },
       ];
       for (let s = 0; s < sideRows.length; s += 1) {
@@ -1491,7 +1751,7 @@ export function createBuildingGroup(
         pavilion.castShadow = true;
         group.add(pavilion);
 
-        const roof = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.06, 1.66), glassMat);
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.06, 1.66), clearGlassMat);
         roof.position.set(sr.x > 0 ? sr.x - 0.04 : sr.x + 0.04, 0.85, 0);
         roof.castShadow = true;
         group.add(roof);
@@ -1508,7 +1768,7 @@ export function createBuildingGroup(
           windowGlow.position.set(sr.x > 0 ? sr.x - 0.23 : sr.x + 0.23, 0.56, zp);
           group.add(windowGlow);
 
-          // Flush fascia neon signboard attached directly on canopy edge
+          // Flush fascia illuminated signboard attached directly on canopy edge
           const menuSign = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.12, 0.58), signs[k]);
           menuSign.position.set(sr.x > 0 ? sr.x - 0.32 : sr.x + 0.32, 0.86, zp);
           group.add(menuSign);
@@ -1521,7 +1781,7 @@ export function createBuildingGroup(
         stem.position.set(0, 0.39, uz);
         group.add(stem);
 
-        const table = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.035, 10), glassMat);
+        const table = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.035, 10), clearGlassMat);
         table.position.set(0, 0.34, uz);
         group.add(table);
 
@@ -1540,7 +1800,7 @@ export function createBuildingGroup(
           post.position.set(px * 0.44, 0.68, gz);
           group.add(post);
         }
-        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.06, 0.07), neonPink);
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.06, 0.07), trimMat);
         beam.position.set(0, 1.24, gz);
         group.add(beam);
 
@@ -1553,6 +1813,23 @@ export function createBuildingGroup(
           group.add(globe);
         }
       }
+
+      // Grounded Plaza Gate Sign mounted neatly on the Front Archway Beam
+      addHoloBillboard(
+        group,
+        textures.holoBillboardB,
+        0.92,
+        0.34,
+        0,
+        1.52,
+        0.72,
+        0,
+        0xfbbf24,
+        isNight,
+        trimMat,
+        animHandles,
+        1.27,
+      );
       return group;
     }
 
@@ -1702,17 +1979,17 @@ export function createBuildingGroup(
       group.add(cropRow);
     }
 
-    // Barn (Old Era Weathered Red Timber Barn / New Era Bio-Dairy Dome) + Tall Grain Silo
+    // Barn (Old Era Weathered Red Timber Barn / New Era Clear Crystal Bio-Dairy Dome) + Tall Grain Silo
     if (isNewEra) {
       const bioDome = new THREE.Mesh(
-        new THREE.SphereGeometry(0.42, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-        glassMat,
+        new THREE.SphereGeometry(0.42, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+        clearGlassMat,
       );
       bioDome.position.set(-0.42, 0.1, -0.45);
       bioDome.castShadow = true;
       group.add(bioDome);
 
-      const ringBase = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.48, 0.14, 12), stoneMat);
+      const ringBase = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.48, 0.14, 14), stoneMat);
       ringBase.position.set(-0.42, 0.17, -0.45);
       group.add(ringBase);
     } else {
@@ -2172,14 +2449,14 @@ export function createBuildingGroup(
       group.add(dais);
 
       const glassPyrMat = new THREE.MeshPhysicalMaterial({
-        color: 0x4b87ad,
-        emissive: new THREE.Color(era.accentHex),
-        emissiveIntensity: isNight ? 0.35 : 0.06,
+        color: isNight ? 0x225278 : 0x4b87ad,
+        emissive: new THREE.Color(0x0c4a6e),
+        emissiveIntensity: isNight ? 0.22 : 0.06,
         roughness: 0.12,
-        metalness: 0.48,
+        metalness: 0.52,
         clearcoat: 1,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.9,
       });
 
       const pyr = new THREE.Mesh(new THREE.ConeGeometry(1.14, 1.85, 4), glassPyrMat);
@@ -2193,8 +2470,8 @@ export function createBuildingGroup(
         new THREE.ConeGeometry(0.28, 0.46, 4),
         new THREE.MeshStandardMaterial({
           color: 0xd4a437,
-          emissive: new THREE.Color(0xd97706),
-          emissiveIntensity: isNight ? 0.7 : 0.12,
+          emissive: new THREE.Color(0xb45309),
+          emissiveIntensity: isNight ? 0.35 : 0.12,
           metalness: 0.85,
           roughness: 0.24,
         }),
@@ -2203,9 +2480,13 @@ export function createBuildingGroup(
       apex.position.y = 1.82;
       group.add(apex);
 
-      const glowRing = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.05, 1.62), neonCyanMat);
-      glowRing.position.y = 0.18;
-      group.add(glowRing);
+      const frameRing = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.05, 1.66), trimMat);
+      frameRing.position.y = 0.18;
+      group.add(frameRing);
+
+      const glowStrip = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.02, 1.68), neonCyanMat);
+      glowStrip.position.y = 0.21;
+      group.add(glowStrip);
       return group;
     }
 
@@ -2379,14 +2660,14 @@ export function createBuildingGroup(
   const ringMatA = new THREE.MeshStandardMaterial({
     color: new THREE.Color(era.portalColorA),
     emissive: new THREE.Color(era.portalColorA),
-    emissiveIntensity: 0.85,
+    emissiveIntensity: isNight ? 0.62 : 0.45,
     roughness: 0.22,
     metalness: 0.85,
   });
   const ringMatB = new THREE.MeshStandardMaterial({
     color: new THREE.Color(era.portalColorB),
     emissive: new THREE.Color(era.portalColorB),
-    emissiveIntensity: 0.95,
+    emissiveIntensity: isNight ? 0.62 : 0.45,
     roughness: 0.22,
     metalness: 0.85,
   });
@@ -2401,24 +2682,24 @@ export function createBuildingGroup(
     group.add(pylon);
   }
 
-  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.055, 12, 32), ringMatA);
+  const outerRing = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.05, 12, 32), ringMatA);
   outerRing.position.y = 1.48;
   group.add(outerRing);
   animHandles.portalRings.push(outerRing);
 
-  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.045, 12, 28), ringMatB);
+  const innerRing = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.04, 12, 28), ringMatB);
   innerRing.position.y = 1.48;
   innerRing.rotation.y = Math.PI / 2;
   group.add(innerRing);
   animHandles.portalRings.push(innerRing);
 
   const riftCore = new THREE.Mesh(
-    new THREE.SphereGeometry(0.25, 16, 12),
+    new THREE.SphereGeometry(0.24, 16, 12),
     new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      emissive: new THREE.Color(era.portalColorB),
-      emissiveIntensity: 1.4,
-      roughness: 0.12,
+      color: 0xa5f3fc,
+      emissive: new THREE.Color(era.portalColorA),
+      emissiveIntensity: isNight ? 0.88 : 0.65,
+      roughness: 0.14,
       metalness: 0.2,
     }),
   );
@@ -2429,49 +2710,88 @@ export function createBuildingGroup(
   return group;
 }
 
-export function createVehicleGroup(colorHex: number, eraId: WorldEra = 'eco_arcology'): THREE.Group {
+export function createVehicleGroup(
+  colorHex: number,
+  eraId: WorldEra = 'eco_arcology',
+  variant: 'standard' | 'heavy' = 'standard',
+): THREE.Group {
   const g = new THREE.Group();
 
   if (eraId === 'prime_classical') {
-    // Old Era: Horse-Drawn Wooden Carriage (facing +Z forward)
     const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4a26, roughness: 0.82 });
     const coachMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.55, metalness: 0.15 });
     const canopyMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.88 });
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x452611, roughness: 0.85 });
-    const horseMat = new THREE.MeshStandardMaterial({ color: 0x5c3419, roughness: 0.78 });
+    const horseMat = new THREE.MeshStandardMaterial({
+      color: variant === 'heavy' ? 0x3b2314 : 0x5c3419,
+      roughness: 0.78,
+    });
+    const lanternMat = new THREE.MeshStandardMaterial({
+      color: 0xfef08a,
+      emissive: new THREE.Color(0xf59e0b),
+      emissiveIntensity: 1.5,
+    });
 
-    // Carriage body & arched hood
-    const box = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.34), coachMat);
-    box.position.set(0, 0.16, -0.14);
-    g.add(box);
+    if (variant === 'heavy') {
+      // Merchant Cargo Wagon with timber bed, grain sacks & canvas rib hood
+      const bed = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.11, 0.42), woodMat);
+      bed.position.set(0, 0.14, -0.15);
+      g.add(bed);
 
-    const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.32, 10, 1, false, 0, Math.PI), canopyMat);
-    hood.rotation.z = Math.PI / 2;
-    hood.rotation.y = Math.PI / 2;
-    hood.position.set(0, 0.24, -0.14);
-    g.add(hood);
+      const crateA = new THREE.Mesh(
+        new THREE.BoxGeometry(0.11, 0.1, 0.13),
+        new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.84 }),
+      );
+      crateA.position.set(-0.055, 0.24, -0.22);
+      g.add(crateA);
 
-    // 4 spoked-look wooden carriage wheels
+      const sack = new THREE.Mesh(
+        new THREE.SphereGeometry(0.075, 8, 6),
+        new THREE.MeshStandardMaterial({ color: 0xd6b37c, roughness: 0.9 }),
+      );
+      sack.scale.set(1.1, 0.85, 1.35);
+      sack.position.set(0.06, 0.23, -0.1);
+      g.add(sack);
+
+      const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.04), lanternMat);
+      lantern.position.set(0.13, 0.22, 0.04);
+      g.add(lantern);
+    } else {
+      // Horse-Drawn Covered Carriage (facing +Z forward)
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.34), coachMat);
+      box.position.set(0, 0.16, -0.14);
+      g.add(box);
+
+      const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.32, 10, 1, false, 0, Math.PI), canopyMat);
+      hood.rotation.z = Math.PI / 2;
+      hood.rotation.y = Math.PI / 2;
+      hood.position.set(0, 0.24, -0.14);
+      g.add(hood);
+
+      const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.05, 0.04), lanternMat);
+      lantern.position.set(0, 0.24, 0.04);
+      g.add(lantern);
+    }
+
+    // 4 spoked wooden wheels
     const wheelPos: Array<[number, number, number]> = [
-      [-0.14, 0.09, -0.26],
-      [0.14, 0.09, -0.26],
-      [-0.14, 0.075, -0.02],
-      [0.14, 0.075, -0.02],
+      [-0.15, 0.09, -0.28],
+      [0.15, 0.09, -0.28],
+      [-0.15, 0.075, -0.02],
+      [0.15, 0.075, -0.02],
     ];
     for (let i = 0; i < wheelPos.length; i += 1) {
       const r = i < 2 ? 0.09 : 0.075;
-      const w = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.03, 10), wheelMat);
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.032, 10), wheelMat);
       w.rotation.z = Math.PI / 2;
       w.position.set(wheelPos[i][0], wheelPos[i][1], wheelPos[i][2]);
       g.add(w);
     }
 
-    // Wooden shafts connecting to horse
     const shafts = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.02, 0.22), woodMat);
     shafts.position.set(0, 0.12, 0.12);
     g.add(shafts);
 
-    // Stylized horse pulling ahead (+Z)
     const horseTorso = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.26), horseMat);
     horseTorso.position.set(0, 0.18, 0.26);
     g.add(horseTorso);
@@ -2499,26 +2819,61 @@ export function createVehicleGroup(colorHex: number, eraId: WorldEra = 'eco_arco
     return g;
   }
 
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    emissive: new THREE.Color(0xe0f2fe),
+    emissiveIntensity: 1.8,
+  });
+  const tailMat = new THREE.MeshStandardMaterial({
+    color: 0xf43f5e,
+    emissive: new THREE.Color(0xe11d48),
+    emissiveIntensity: 1.5,
+  });
+
   if (eraId === 'neo_cyber') {
-    // New Era: Anti-Grav Hover-Pod Shuttle (gliding over cyber lanes)
     const hullMat = new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      roughness: 0.2,
-      metalness: 0.85,
+      color: variant === 'heavy' ? 0x1e293b : 0xe2e8f0,
+      roughness: 0.22,
+      metalness: 0.84,
     });
     const canopyMat = new THREE.MeshStandardMaterial({
       color: 0x0f172a,
-      emissive: new THREE.Color(0x0ea5e9),
-      emissiveIntensity: 0.45,
+      emissive: new THREE.Color(colorHex),
+      emissiveIntensity: 0.55,
       roughness: 0.1,
       metalness: 0.9,
     });
     const neonThrusterMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: new THREE.Color(0x38bdf8),
+      color: colorHex,
+      emissive: new THREE.Color(colorHex),
       emissiveIntensity: 1.5,
     });
 
+    if (variant === 'heavy') {
+      // Cyber Autonomous Transit Bus Shuttle
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.17, 0.64), hullMat);
+      hull.position.y = 0.13;
+      g.add(hull);
+
+      const windowBand = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.075, 0.52), canopyMat);
+      windowBand.position.set(0, 0.16, 0.01);
+      g.add(windowBand);
+
+      const roofFin = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.035, 0.42), neonThrusterMat);
+      roofFin.position.set(0, 0.23, -0.02);
+      g.add(roofFin);
+
+      const hLight = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.035, 0.03), headMat);
+      hLight.position.set(0, 0.09, 0.33);
+      g.add(hLight);
+
+      const tLight = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.035, 0.03), tailMat);
+      tLight.position.set(0, 0.1, -0.33);
+      g.add(tLight);
+      return g;
+    }
+
+    // Anti-Grav Hover-Pod Cruiser
     const hull = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.1, 0.46), hullMat);
     hull.position.y = 0.09;
     g.add(hull);
@@ -2527,7 +2882,6 @@ export function createVehicleGroup(colorHex: number, eraId: WorldEra = 'eco_arco
     canopy.position.set(0, 0.16, 0.02);
     g.add(canopy);
 
-    // Side anti-gravity thruster pods
     for (let s = -1; s <= 1; s += 2) {
       const pod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.32, 8), hullMat);
       pod.rotation.x = Math.PI / 2;
@@ -2538,14 +2892,22 @@ export function createVehicleGroup(colorHex: number, eraId: WorldEra = 'eco_arco
       glowStrip.position.set(s * 0.16, 0.04, 0);
       g.add(glowStrip);
     }
+
+    const hLight = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.03), headMat);
+    hLight.position.set(0, 0.09, 0.24);
+    g.add(hLight);
+
+    const tLight = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.03), tailMat);
+    tLight.position.set(0, 0.09, -0.24);
+    g.add(tLight);
     return g;
   }
 
-  // Modern Eco / Solar Shuttle
+  // Modern Eco / Solar Vehicles (Sedan & Electric Transit Bus)
   const bodyMat = new THREE.MeshStandardMaterial({
     color: colorHex,
-    roughness: 0.25,
-    metalness: 0.7,
+    roughness: 0.26,
+    metalness: 0.68,
   });
   const glassMat = new THREE.MeshStandardMaterial({
     color: 0x0f172a,
@@ -2557,6 +2919,45 @@ export function createVehicleGroup(colorHex: number, eraId: WorldEra = 'eco_arco
     roughness: 0.85,
   });
 
+  if (variant === 'heavy') {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.19, 0.62), bodyMat);
+    body.position.y = 0.14;
+    g.add(body);
+
+    const windows = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.075, 0.5), glassMat);
+    windows.position.set(0, 0.17, 0.02);
+    g.add(windows);
+
+    const solarRoof = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 0.02, 0.44),
+      new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.25, metalness: 0.75 }),
+    );
+    solarRoof.position.set(0, 0.245, -0.02);
+    g.add(solarRoof);
+
+    const hLight = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.025), headMat);
+    hLight.position.set(0, 0.09, 0.315);
+    g.add(hLight);
+
+    const tLight = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.03, 0.025), tailMat);
+    tLight.position.set(0, 0.09, -0.315);
+    g.add(tLight);
+
+    const busWheelOffsets: Array<[number, number]> = [
+      [-0.13, 0.2],
+      [0.13, 0.2],
+      [-0.13, -0.2],
+      [0.13, -0.2],
+    ];
+    for (let i = 0; i < busWheelOffsets.length; i += 1) {
+      const w = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 8), wheelMat);
+      w.rotation.z = Math.PI / 2;
+      w.position.set(busWheelOffsets[i][0], 0.05, busWheelOffsets[i][1]);
+      g.add(w);
+    }
+    return g;
+  }
+
   const chassis = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.12, 0.42), bodyMat);
   chassis.position.y = 0.09;
   g.add(chassis);
@@ -2564,6 +2965,14 @@ export function createVehicleGroup(colorHex: number, eraId: WorldEra = 'eco_arco
   const cabin = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.1, 0.24), glassMat);
   cabin.position.set(0, 0.18, -0.02);
   g.add(cabin);
+
+  const hLight = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.02), headMat);
+  hLight.position.set(0, 0.09, 0.215);
+  g.add(hLight);
+
+  const tLight = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.02), tailMat);
+  tLight.position.set(0, 0.09, -0.215);
+  g.add(tLight);
 
   const wheelOffsets: Array<[number, number]> = [
     [-0.11, 0.13],
@@ -2779,53 +3188,82 @@ export function createTrainCarGroup(role: 'engine' | 'coach', eraId: WorldEra): 
   return g;
 }
 
-export function createPedestrianGroup(outfitHex: number, isOldEra: boolean): THREE.Group {
+export function createPedestrianGroup(
+  outfitHex: number,
+  isOldEra: boolean,
+  variant: 'stroll' | 'shopper' | 'artisan' = 'stroll',
+): THREE.Group {
   const g = new THREE.Group();
 
   const legMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
   const torsoMat = new THREE.MeshStandardMaterial({ color: outfitHex, roughness: 0.72 });
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b89c, roughness: 0.75 });
 
-  // Child 0 & 1 are legs so CityViewport can animate walking stride easily
-  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.15, 0.05), legMat);
-  legL.position.set(-0.035, 0.075, 0);
+  // Children [0..1]: legs, Children [2..3]: articulated swinging arms
+  const legL = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.16, 0.055), legMat);
+  legL.position.set(-0.04, 0.08, 0);
   g.add(legL);
 
-  const legR = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.15, 0.05), legMat);
-  legR.position.set(0.035, 0.075, 0);
+  const legR = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.16, 0.055), legMat);
+  legR.position.set(0.04, 0.08, 0);
   g.add(legR);
 
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.09), torsoMat);
-  torso.position.y = 0.22;
+  const armL = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.045), torsoMat);
+  armL.position.set(-0.105, 0.23, 0);
+  g.add(armL);
+
+  const armR = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.14, 0.045), torsoMat);
+  armR.position.set(0.105, 0.23, 0);
+  g.add(armR);
+
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.1), torsoMat);
+  torso.position.y = 0.24;
   torso.castShadow = true;
   g.add(torso);
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), skinMat);
-  head.position.y = 0.35;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), skinMat);
+  head.position.y = 0.38;
   g.add(head);
 
+  if (variant === 'shopper') {
+    // Market tote / woven basket at side
+    const basket = new THREE.Mesh(
+      new THREE.BoxGeometry(0.07, 0.08, 0.08),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.78 }),
+    );
+    basket.position.set(0.125, 0.16, 0.03);
+    g.add(basket);
+  } else if (variant === 'artisan') {
+    // Travel pack on back
+    const pack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.11, 0.13, 0.065),
+      new THREE.MeshStandardMaterial({ color: isOldEra ? 0x78350f : 0x0ea5e9, roughness: 0.65 }),
+    );
+    pack.position.set(0, 0.24, -0.075);
+    g.add(pack);
+  }
+
   if (isOldEra) {
-    // Traditional Old Era cap / pagri headgear
     const cap = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.058, 0.062, 0.04, 8),
+      new THREE.CylinderGeometry(0.062, 0.068, 0.045, 8),
       new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.8 }),
     );
-    cap.position.y = 0.39;
+    cap.position.y = 0.425;
     g.add(cap);
   } else {
-    // New Era subtle glowing visor / pack
     const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(0.09, 0.025, 0.04),
+      new THREE.BoxGeometry(0.095, 0.025, 0.045),
       new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
         emissive: new THREE.Color(0x0ea5e9),
-        emissiveIntensity: 1.2,
+        emissiveIntensity: 1.35,
       }),
     );
-    visor.position.set(0, 0.355, 0.045);
+    visor.position.set(0, 0.385, 0.048);
     g.add(visor);
   }
 
+  g.scale.setScalar(1.12);
   return g;
 }
 

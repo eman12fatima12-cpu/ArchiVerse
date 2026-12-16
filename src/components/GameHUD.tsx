@@ -1,15 +1,24 @@
 import React, { useState } from 'react';
 import {
   ArrowUpCircle,
+  BellRing,
   BrainCircuit,
+  Car,
   ChevronDown,
   ChevronUp,
+  CloudFog,
+  CloudLightning,
+  CloudRain,
+  CloudSnow,
   Coins,
+  Compass,
   Cpu,
+  Flame,
   GitBranch,
   GitCompare,
   Globe2,
   HelpCircle,
+  Layers,
   LayoutDashboard,
   Lock,
   Menu,
@@ -19,9 +28,13 @@ import {
   Plane,
   Play,
   Plus,
+  RotateCcw,
   RotateCw,
   Route,
   ShoppingBag,
+  Sliders,
+  Smartphone,
+  Sparkles,
   Sun,
   Sunset,
   TrainFront,
@@ -31,19 +44,36 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { ERA_THEMES, ERA_THEME_VARIANTS, BUILDING_LIST, BUILDING_SPECS, getBuildingDisplay, LEVEL_THRESHOLDS, LEVEL_TITLES } from '../data/presets';
+import { coordKey, ERA_THEMES, ERA_THEME_VARIANTS, BUILDING_LIST, BUILDING_SPECS, getBuildingDisplay, LEVEL_THRESHOLDS, LEVEL_TITLES, WEATHER_PROFILES } from '../data/presets';
 import { PWAInstallButton } from '../hooks/usePWA';
 import {
+  AudioSettingsState,
   BuildingType,
   CameraPreset,
+  CityEventPrompt,
   LightingMode,
   PlacedEntity,
+  SimSpeed,
+  TileSynergyInfo,
   TimelineNode,
   ToolMode,
+  WeatherMode,
   WorldEra,
   WorldRecord,
 } from '../types/archiverse';
 import { CityGoalItem } from './GoalsModal';
+
+const COMPASS_LABELS = [
+  { short: 'S', name: 'South', deg: 0 },
+  { short: 'E', name: 'East', deg: 90 },
+  { short: 'N', name: 'North', deg: 180 },
+  { short: 'W', name: 'West', deg: 270 },
+] as const;
+
+function getCompassInfo(rotation: number) {
+  const idx = ((Math.round(rotation) % 4) + 4) % 4;
+  return COMPASS_LABELS[idx];
+}
 
 interface GameHUDProps {
   world: WorldRecord;
@@ -54,7 +84,7 @@ interface GameHUDProps {
   selectedEntity: PlacedEntity | null;
   routeStatus: string | null;
   canUndo: boolean;
-  muted: boolean;
+  audioSettings: AudioSettingsState;
   dockCollapsed: boolean;
   cameraPreset: CameraPreset;
   statusBanner: string | null;
@@ -66,6 +96,7 @@ interface GameHUDProps {
   onOpenGoals: () => void;
   onSelectTool: (mode: ToolMode) => void;
   onRotatePlacement: () => void;
+  onRotateEntity: (entityId: string, nextRotation?: number) => void;
   onUndo: () => void;
   onAdvanceEpoch: () => void;
   onToggleAutoEarn: () => void;
@@ -74,15 +105,21 @@ interface GameHUDProps {
   onOpenGuide: () => void;
   onUpgradeEntity: (entityId: string) => void;
   onDeleteEntity: (entityId: string) => void;
-  onToggleMute: () => void;
+  onOpenAudioSettings: () => void;
+  onToggleSfx: () => void;
   onToggleDock: () => void;
   onCameraPreset: (preset: CameraPreset) => void;
+  onRotateCamera: (dir: -1 | 1) => void;
   onChangeEra: (era: WorldEra) => void;
   onChangeThemeVariant: (variantId: string) => void;
   showTrains: boolean;
   showFlyingCars: boolean;
+  showRoadAgents: boolean;
+  screenRotated: boolean;
   onToggleTrains: () => void;
   onToggleFlyingCars: () => void;
+  onToggleRoadAgents: () => void;
+  onTogglePhoneRotate: () => void;
   onOpenWorlds: () => void;
   onSwitchToEra: (era: 'prime_classical' | 'neo_cyber') => void;
   lightingMode: LightingMode;
@@ -95,6 +132,17 @@ interface GameHUDProps {
   onOpenCompare: () => void;
   onOpenPause: () => void;
   onOpenFinale: () => void;
+  simSpeed: SimSpeed;
+  onCycleSimSpeed: () => void;
+  weatherMode: WeatherMode;
+  onSelectWeatherMode: (mode: WeatherMode) => void;
+  atmosphericFog: boolean;
+  onToggleAtmosphericFog: () => void;
+  showSynergyOverlay: boolean;
+  onToggleSynergyOverlay: () => void;
+  synergyMap: Record<string, TileSynergyInfo>;
+  pendingEvent: CityEventPrompt | null;
+  onOpenCityEvent: () => void;
 }
 
 export const GameHUD: React.FC<GameHUDProps> = ({
@@ -106,7 +154,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   selectedEntity,
   routeStatus,
   canUndo,
-  muted,
+  audioSettings,
   dockCollapsed,
   cameraPreset,
   statusBanner,
@@ -118,6 +166,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onOpenGoals,
   onSelectTool,
   onRotatePlacement,
+  onRotateEntity,
   onUndo,
   onAdvanceEpoch,
   onToggleAutoEarn,
@@ -126,14 +175,20 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onOpenGuide,
   onUpgradeEntity,
   onDeleteEntity,
-  onToggleMute,
+  onOpenAudioSettings,
+  onToggleSfx,
   onToggleDock,
   onCameraPreset,
+  onRotateCamera,
   onChangeThemeVariant,
   showTrains,
   showFlyingCars,
+  showRoadAgents,
+  screenRotated,
   onToggleTrains,
   onToggleFlyingCars,
+  onToggleRoadAgents,
+  onTogglePhoneRotate,
   onOpenWorlds,
   onSwitchToEra,
   lightingMode,
@@ -146,8 +201,20 @@ export const GameHUD: React.FC<GameHUDProps> = ({
   onOpenCompare,
   onOpenPause,
   onOpenFinale,
+  simSpeed,
+  onCycleSimSpeed,
+  weatherMode,
+  onSelectWeatherMode,
+  atmosphericFog,
+  onToggleAtmosphericFog,
+  showSynergyOverlay,
+  onToggleSynergyOverlay,
+  synergyMap,
+  pendingEvent,
+  onOpenCityEvent,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [weatherMenuOpen, setWeatherMenuOpen] = useState(false);
   const [buildTab, setBuildTab] = useState<'all' | 'city' | 'farm_trade' | 'landmarks'>('all');
 
   const CITY_TYPES: BuildingType[] = ['road', 'residential', 'commercial', 'industrial', 'power_hub', 'transit_hub'];
@@ -177,7 +244,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 
   const toolInstruction = (() => {
     if (toolMode === 'select') {
-      return 'Click any building to inspect, upgrade, or remove it.';
+      return 'Click any building to inspect, rotate direction, upgrade, or remove it.';
     }
     if (toolMode === 'route') {
       return 'Click 2 roads or buildings to trace the shortest path between them.';
@@ -187,16 +254,22 @@ export const GameHUD: React.FC<GameHUDProps> = ({
     }
     const spec = BUILDING_SPECS[toolMode as BuildingType];
     const disp = getBuildingDisplay(toolMode as BuildingType, timeline.era);
+    const dir = getCompassInfo(placementRotation);
     const incomeText =
       spec.creditsPerEpoch > 0
         ? `+${spec.creditsPerEpoch} cr/cycle`
         : spec.creditsPerEpoch < 0
           ? `${spec.creditsPerEpoch} cr upkeep`
           : 'Connects city';
-    return `Click an empty tile to build ${disp.label} (${spec.cost} cr · ${incomeText}) · R to rotate`;
+    return `Click tile to build ${disp.label} (${spec.cost} cr · ${incomeText}) · Facing ${dir.name} (${dir.deg}°) [R]`;
   })();
 
   const upgradeCost = selectedEntity ? Math.round(selectedEntity.cost * 0.8 * selectedEntity.level) : 0;
+  const allAudioOff =
+    (!audioSettings.sfxEnabled || audioSettings.sfxVolume === 0) &&
+    (!audioSettings.bgmEnabled || audioSettings.bgmVolume === 0);
+  const placementCompass = getCompassInfo(placementRotation);
+  const selectedCompass = selectedEntity ? getCompassInfo(selectedEntity.rotation) : null;
 
   return (
     <div className="fixed inset-0 z-10 pointer-events-none flex flex-col justify-between p-2 sm:p-3">
@@ -304,6 +377,21 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               <span>{projectedIncome >= 0 ? `+${projectedIncome}` : projectedIncome}</span>
             </button>
 
+            <button
+              type="button"
+              onClick={onCycleSimSpeed}
+              title="Simulation Auto-Cycle Speed (1× / 2× / 4× / Pause)"
+              className={`px-1.5 py-0.5 rounded text-[10px] sm:text-[11px] font-mono-num font-semibold border cursor-pointer transition-colors ${
+                simSpeed === 0
+                  ? 'bg-slate-900 border-slate-700 text-slate-400'
+                  : simSpeed > 1
+                    ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                    : 'bg-slate-900 border-slate-700 text-emerald-300'
+              }`}
+            >
+              {simSpeed === 0 ? '0×' : `${simSpeed}×`}
+            </button>
+
             <div className="h-4 w-px bg-slate-800 hidden sm:block" />
 
             <div className="hidden sm:flex items-center gap-2.5 text-[11px] font-mono-num">
@@ -360,6 +448,33 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             >
               <BrainCircuit className="w-3.5 h-3.5" />
               <span className="hidden lg:inline">AI Advisor</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onTogglePhoneRotate}
+              title="Rotate Full Game Screen for Phone / Tablet (Portrait <-> Landscape)"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded border text-[11px] font-medium cursor-pointer transition-colors ${
+                screenRotated
+                  ? 'bg-amber-500 border-amber-400 text-slate-950 font-semibold'
+                  : 'bg-slate-900 hover:bg-slate-800 border-slate-700/70 text-amber-300'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{screenRotated ? 'Normal' : 'Rotate'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenAudioSettings}
+              title="Audio Settings (Sound FX & Background Music)"
+              className={`p-1.5 rounded border cursor-pointer ${
+                allAudioOff
+                  ? 'bg-rose-500/15 border-rose-500/50 text-rose-300'
+                  : 'bg-slate-900 hover:bg-slate-800 border-slate-700/70 text-sky-300'
+              }`}
+            >
+              {allAudioOff ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
 
             <button
@@ -448,14 +563,46 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={onToggleMute}
+                  onClick={() => {
+                    onOpenAudioSettings();
+                    setMenuOpen(false);
+                  }}
                   className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-xs text-slate-200 cursor-pointer"
                 >
-                  <span>Sound Effects</span>
-                  {muted ? (
-                    <VolumeX className="w-3.5 h-3.5 text-rose-400" />
-                  ) : (
+                  <span className="flex items-center gap-2">
+                    <Sliders className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Audio Settings</span>
+                  </span>
+                  <span className="text-[10px] font-mono-num text-sky-300">
+                    FX {audioSettings.sfxEnabled ? `${audioSettings.sfxVolume}%` : 'OFF'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onTogglePhoneRotate();
+                    setMenuOpen(false);
+                  }}
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-xs text-slate-200 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    <Smartphone className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Rotate Phone Screen</span>
+                  </span>
+                  <span className={screenRotated ? 'text-amber-300 font-semibold' : 'text-slate-400'}>
+                    {screenRotated ? 'Landscape' : 'Auto'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleSfx}
+                  className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-slate-800 text-xs text-slate-200 cursor-pointer"
+                >
+                  <span>Sound Effects (SFX)</span>
+                  {audioSettings.sfxEnabled && audioSettings.sfxVolume > 0 ? (
                     <Volume2 className="w-3.5 h-3.5 text-sky-400" />
+                  ) : (
+                    <VolumeX className="w-3.5 h-3.5 text-rose-400" />
                   )}
                 </button>
                 <button
@@ -477,36 +624,82 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
         </div>
 
-        {/* Game Level, XP Bar & Clickable Mission + Unlocks Strip */}
-        <button
-          type="button"
-          onClick={onOpenGoals}
-          title="Open all Goals, Rewards & Building Unlocks"
-          className="pointer-events-auto bg-slate-950/90 hover:bg-slate-900/95 border border-slate-700/80 hover:border-amber-400/70 rounded-lg px-2.5 py-1.5 shadow-md flex items-center gap-2.5 cursor-pointer transition-colors"
-        >
-          <div className="flex items-center gap-1.5">
-            <Trophy className="w-3.5 h-3.5 text-amber-400" />
-            <span className="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-mono-num font-bold text-[10px]">
-              Lv.{playerLevel}
-            </span>
-          </div>
-          <div className="flex flex-col items-start gap-0.5">
-            <div className="flex items-center gap-2 text-[11px] font-medium text-slate-100">
-              <span>Goals ({completedGoals}/{goals.length})</span>
-              {nextActiveGoal && (
-                <span className="hidden sm:inline text-[10px] text-amber-300 truncate max-w-[290px]">
-                  · Mission: {nextActiveGoal.description} (+{nextActiveGoal.creditsReward} cr)
-                </span>
+        {/* Game Level, XP Bar & Clickable Mission + Event Dispatch Strip */}
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={onOpenGoals}
+            title="Open all Goals, Rewards & Building Unlocks"
+            className="pointer-events-auto bg-slate-950/90 hover:bg-slate-900/95 border border-slate-700/80 hover:border-amber-400/70 rounded-lg px-2.5 py-1.5 shadow-md flex items-center gap-2.5 cursor-pointer transition-colors"
+          >
+            <div className="flex items-center gap-1.5">
+              <Trophy className="w-3.5 h-3.5 text-amber-400" />
+              <span className="px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 font-mono-num font-bold text-[10px]">
+                Lv.{playerLevel}
+              </span>
+            </div>
+            <div className="flex flex-col items-start gap-0.5">
+              <div className="flex items-center gap-2 text-[11px] font-medium text-slate-100">
+                <span>Goals ({completedGoals}/{goals.length})</span>
+                {nextActiveGoal && (
+                  <span className="hidden sm:inline text-[10px] text-amber-300 truncate max-w-[290px]">
+                    · Mission: {nextActiveGoal.description} (+{nextActiveGoal.creditsReward} cr)
+                  </span>
+                )}
+              </div>
+              <div className="w-36 h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                <div
+                  className="h-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-300"
+                  style={{ width: `${xpPct}%` }}
+                />
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenCityEvent}
+            title="Live City Dispatch & Mayor Decision"
+            className={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold shadow-md cursor-pointer transition-colors ${
+              pendingEvent
+                ? 'bg-amber-500 text-slate-950 border-amber-300 hover:bg-amber-400'
+                : 'bg-slate-950/90 text-slate-200 border-slate-700/80 hover:border-sky-400/70'
+            }`}
+          >
+            <BellRing className="w-3.5 h-3.5" />
+            <span>{pendingEvent ? 'Event Ready!' : 'City Event'}</span>
+          </button>
+
+          {weatherMode !== 'clear' && (
+            <button
+              type="button"
+              onClick={() => setWeatherMenuOpen((o) => !o)}
+              title="Click to inspect or change active Weather Buffs & Hazard Risks"
+              className={`pointer-events-auto hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[10px] font-medium shadow-md cursor-pointer transition-colors ${
+                weatherMode === 'thunderstorm'
+                  ? 'bg-indigo-950/90 border-sky-400/70 text-sky-200'
+                  : weatherMode === 'meteor_shower'
+                    ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
+                    : 'bg-slate-950/90 border-slate-700/80 text-slate-200'
+              }`}
+            >
+              {weatherMode === 'thunderstorm' ? (
+                <CloudLightning className="w-3.5 h-3.5 text-sky-300" />
+              ) : weatherMode === 'meteor_shower' ? (
+                <Flame className="w-3.5 h-3.5 text-amber-300" />
+              ) : weatherMode === 'rain' ? (
+                <CloudRain className="w-3.5 h-3.5 text-sky-300" />
+              ) : weatherMode === 'snow' ? (
+                <CloudSnow className="w-3.5 h-3.5 text-slate-100" />
+              ) : (
+                <Sparkles className="w-3.5 h-3.5 text-teal-300" />
               )}
-            </div>
-            <div className="w-36 h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-800">
-              <div
-                className="h-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-300"
-                style={{ width: `${xpPct}%` }}
-              />
-            </div>
-          </div>
-        </button>
+              <span>{WEATHER_PROFILES[weatherMode].label}</span>
+              <span className="text-emerald-300">· {WEATHER_PROFILES[weatherMode].buffSummary.split('·')[0]}</span>
+              {atmosphericFog && <span className="text-sky-300">· Fog</span>}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Bottom Area: Floating Status Card + Sleek Single Build Dock */}
@@ -517,7 +710,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             {routeStatus && <div className="text-sky-300 font-mono-num">{routeStatus}</div>}
 
             {selectedEntity && (
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 <div>
                   <div className="font-semibold text-white">
                     {selectedEntity.name}{' '}
@@ -525,8 +718,51 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   </div>
                   <div className="text-[11px] text-slate-400">
                     {getBuildingDisplay(selectedEntity.type, timeline.era).label} · Tile ({selectedEntity.gx},{selectedEntity.gz})
+                    {selectedEntity.type !== 'road' && selectedCompass
+                      ? ` · Facing ${selectedCompass.name} (${selectedCompass.deg}°)`
+                      : ''}
                   </div>
+                  {synergyMap[coordKey(selectedEntity.gx, selectedEntity.gz)] && (
+                    <div className="text-[10px] text-emerald-300 font-medium mt-0.5">
+                      Synergy: {synergyMap[coordKey(selectedEntity.gx, selectedEntity.gz)].summary}
+                    </div>
+                  )}
                 </div>
+
+                {selectedEntity.type !== 'road' && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onRotateEntity(selectedEntity.id)}
+                      title="Rotate building 90° (R)"
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/60 text-sky-200 font-semibold text-[11px] cursor-pointer"
+                    >
+                      <RotateCw className="w-3 h-3" />
+                      <span>Rotate 90°</span>
+                    </button>
+                    <div className="flex items-center gap-0.5 bg-slate-900 p-0.5 rounded border border-slate-800">
+                      {COMPASS_LABELS.map((dir, rotIdx) => {
+                        const isFacing = ((selectedEntity.rotation % 4) + 4) % 4 === rotIdx;
+                        return (
+                          <button
+                            key={dir.short}
+                            type="button"
+                            onClick={() => onRotateEntity(selectedEntity.id, rotIdx)}
+                            title={`Face ${dir.name} (${dir.deg}°)`}
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono-num font-semibold cursor-pointer ${
+                              isFacing
+                                ? 'bg-amber-500 text-slate-950'
+                                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                            }`}
+                          >
+                            {dir.short}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex items-center gap-2">
                   {selectedEntity.type !== 'road' && selectedEntity.level < 3 && (
                     <button
@@ -551,9 +787,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             )}
 
             {!selectedEntity && !routeStatus && hoveredCoord && (
-              <span className="font-mono-num text-[11px] text-slate-400">
+              <div className="font-mono-num text-[11px] text-slate-400">
                 Tile ({hoveredCoord.gx}, {hoveredCoord.gz})
-              </span>
+                {synergyMap[coordKey(hoveredCoord.gx, hoveredCoord.gz)]
+                  ? ` · ${synergyMap[coordKey(hoveredCoord.gx, hoveredCoord.gz)].summary}`
+                  : ''}
+              </div>
             )}
           </div>
         )}
@@ -763,6 +1002,164 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 </div>
 
                 <div className="flex items-center gap-1">
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setWeatherMenuOpen((o) => !o)}
+                      title="Select Weather (Clear, Rain, Thunderstorm, Snow, Aurora, Meteor Shower) — View Buffs & Hazards"
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer ${
+                        weatherMode === 'thunderstorm'
+                          ? 'bg-indigo-500/25 border-sky-400 text-sky-200'
+                          : weatherMode === 'meteor_shower'
+                            ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                            : weatherMode !== 'clear'
+                              ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                              : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {weatherMode === 'rain' ? (
+                        <CloudRain className="w-3 h-3 text-sky-300" />
+                      ) : weatherMode === 'thunderstorm' ? (
+                        <CloudLightning className="w-3 h-3 text-sky-300" />
+                      ) : weatherMode === 'snow' ? (
+                        <CloudSnow className="w-3 h-3 text-slate-100" />
+                      ) : weatherMode === 'aurora' ? (
+                        <Sparkles className="w-3 h-3 text-teal-300" />
+                      ) : weatherMode === 'meteor_shower' ? (
+                        <Flame className="w-3 h-3 text-amber-300" />
+                      ) : (
+                        <Sun className="w-3 h-3 text-amber-300" />
+                      )}
+                      <span>{WEATHER_PROFILES[weatherMode].shortLabel}</span>
+                    </button>
+
+                    {weatherMenuOpen && (
+                      <div className="fixed bottom-28 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-6 z-40 w-[min(360px,92vw)] bg-[#0c1220] border border-slate-700 rounded-xl shadow-2xl p-2.5 space-y-1.5">
+                        <div className="flex items-center justify-between px-1 pb-1 border-b border-slate-800">
+                          <span className="text-[11px] font-semibold text-white">
+                            Dynamic Particle Weather · Buffs &amp; Risks
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setWeatherMenuOpen(false)}
+                            className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                          >
+                            Close
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={onToggleAtmosphericFog}
+                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer transition-colors ${
+                            atmosphericFog
+                              ? 'bg-sky-500/15 border-sky-400/70 text-sky-100'
+                              : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 text-left">
+                            <CloudFog className={`w-3.5 h-3.5 shrink-0 ${atmosphericFog ? 'text-sky-300' : 'text-slate-500'}`} />
+                            <div>
+                              <div className="text-[11px] font-semibold leading-tight">Atmospheric Fog</div>
+                              <div className="text-[9.5px] text-slate-400 leading-tight mt-0.5">
+                                Volumetric mist &amp; horizon haze in Rain, Storm, Snow, Aurora &amp; Meteor
+                              </div>
+                            </div>
+                          </div>
+                          <span
+                            className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                              atmosphericFog
+                                ? 'bg-sky-400/20 border-sky-400 text-sky-200'
+                                : 'bg-slate-800 border-slate-700 text-slate-400'
+                            }`}
+                          >
+                            {atmosphericFog ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+                        {(
+                          [
+                            'clear',
+                            'rain',
+                            'thunderstorm',
+                            'snow',
+                            'aurora',
+                            'meteor_shower',
+                          ] as WeatherMode[]
+                        ).map((wId) => {
+                          const wp = WEATHER_PROFILES[wId];
+                          const active = weatherMode === wId;
+                          return (
+                            <button
+                              key={wId}
+                              type="button"
+                              onClick={() => {
+                                onSelectWeatherMode(wId);
+                                setWeatherMenuOpen(false);
+                              }}
+                              className={`w-full text-left px-2.5 py-1.5 rounded-lg border cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-sky-500/20 border-sky-400 text-white'
+                                  : 'bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-200'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between text-[11px] font-semibold">
+                                <span>{wp.label}</span>
+                                {active && <span className="text-[10px] text-sky-300">Active</span>}
+                              </div>
+                              <div className="text-[10px] text-emerald-300 mt-0.5">
+                                Buff: {wp.buffSummary}
+                              </div>
+                              <div className="text-[10px] text-amber-300/90 mt-0.5">
+                                {wp.hazardSummary}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={onToggleAtmosphericFog}
+                    title="Toggle Atmospheric Fog (Rain, Thunderstorm, Snow, Aurora & Meteor Shower)"
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer ${
+                      atmosphericFog
+                        ? 'bg-sky-500/15 border-sky-400/70 text-sky-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <CloudFog className="w-3 h-3" />
+                    <span>Fog</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onToggleSynergyOverlay}
+                    title="Toggle 3D Tile Adjacency Synergy Heatmap"
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer ${
+                      showSynergyOverlay
+                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Layers className="w-3 h-3" />
+                    <span>Synergy</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onToggleRoadAgents}
+                    title="Toggle Animated Road Vehicles & Walking Citizens ON / OFF"
+                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer ${
+                      showRoadAgents
+                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Car className="w-3 h-3" />
+                    <span>Traffic</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={onToggleFlyingCars}
@@ -806,23 +1203,56 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   <button
                     type="button"
                     onClick={onRotatePlacement}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700/70 text-slate-300 cursor-pointer font-mono-num"
+                    title={`Change building direction (R) — Facing ${placementCompass.name} (${placementCompass.deg}°)`}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700/70 text-amber-200 cursor-pointer font-mono-num"
                   >
-                    <RotateCw className="w-3 h-3" />
-                    <span>{placementRotation * 90}°</span>
+                    <RotateCw className="w-3 h-3 text-amber-400" />
+                    <span>Dir: {placementCompass.short} {placementCompass.deg}°</span>
                   </button>
-                  {(['isometric', 'street', 'topdown'] as CameraPreset[]).map((preset) => (
+
+                  <div className="flex items-center gap-0.5 bg-slate-900 p-0.5 rounded border border-slate-800">
+                    <button
+                      type="button"
+                      onClick={() => onRotateCamera(-1)}
+                      title="Rotate 3D Game World Left (Q / Left Arrow)"
+                      aria-label="Rotate Game View Left"
+                      className="p-0.5 rounded text-sky-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRotateCamera(1)}
+                      title="Rotate 3D Game World Right (E / Right Arrow)"
+                      aria-label="Rotate Game View Right"
+                      className="p-0.5 rounded text-sky-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+                    >
+                      <RotateCw className="w-3 h-3" />
+                    </button>
+                  </div>
+
+                  {(['isometric', 'street', 'topdown', 'tour'] as CameraPreset[]).map((preset) => (
                     <button
                       key={preset}
                       type="button"
                       onClick={() => onCameraPreset(preset)}
-                      className={`px-1.5 py-0.5 rounded capitalize border cursor-pointer ${
+                      title={preset === 'tour' ? '360° Cinematic Auto-Rotate Tour' : `Camera: ${preset}`}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded capitalize border cursor-pointer ${
                         cameraPreset === preset
                           ? 'bg-sky-500/20 border-sky-400 text-sky-200'
                           : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
                       }`}
                     >
-                      {preset === 'isometric' ? 'Iso' : preset === 'topdown' ? 'Top' : 'Street'}
+                      {preset === 'tour' && <Compass className="w-2.5 h-2.5" />}
+                      <span>
+                        {preset === 'isometric'
+                          ? 'Iso'
+                          : preset === 'topdown'
+                            ? 'Top'
+                            : preset === 'street'
+                              ? 'Street'
+                              : 'Tour'}
+                      </span>
                     </button>
                   ))}
                 </div>

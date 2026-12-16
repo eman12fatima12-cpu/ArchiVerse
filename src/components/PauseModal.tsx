@@ -1,11 +1,14 @@
 import React from 'react';
-import { Globe2, Home, Play, Save, Trophy } from 'lucide-react';
+import { Globe2, Home, Play, Save, Sliders, Trophy } from 'lucide-react';
+import { AudioSettingsState } from '../types/archiverse';
 
 interface PauseModalProps {
   worldName: string;
   saveStatus: string | null;
+  audioSettings: AudioSettingsState;
   onResume: () => void;
   onSaveNow: () => void;
+  onOpenAudioSettings: () => void;
   onOpenWorlds: () => void;
   onOpenFinale: () => void;
   onReturnToTitle: () => void;
@@ -14,8 +17,10 @@ interface PauseModalProps {
 export const PauseModal: React.FC<PauseModalProps> = ({
   worldName,
   saveStatus,
+  audioSettings,
   onResume,
   onSaveNow,
+  onOpenAudioSettings,
   onOpenWorlds,
   onOpenFinale,
   onReturnToTitle,
@@ -52,6 +57,21 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           >
             <Play className="w-4 h-4" />
             <span>Resume City Builder</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenAudioSettings}
+            className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-sm font-medium cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <Sliders className="w-4 h-4 text-sky-400" />
+              <span>Audio Settings</span>
+            </span>
+            <span className="text-[11px] font-mono-num text-slate-400">
+              FX {audioSettings.sfxEnabled ? `${audioSettings.sfxVolume}%` : 'OFF'} · Music{' '}
+              {audioSettings.bgmEnabled ? `${audioSettings.bgmVolume}%` : 'OFF'}
+            </span>
           </button>
 
           <button

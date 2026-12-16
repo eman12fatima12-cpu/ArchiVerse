@@ -23,13 +23,74 @@ export type BuildingType =
 
 export type LightingMode = 'day' | 'sunset' | 'night';
 
+export type WeatherMode =
+  | 'clear'
+  | 'rain'
+  | 'snow'
+  | 'aurora'
+  | 'thunderstorm'
+  | 'meteor_shower';
+
+export interface WeatherProfile {
+  id: WeatherMode;
+  label: string;
+  shortLabel: string;
+  buffSummary: string;
+  hazardSummary: string;
+  creditsBonus: number;
+  energyBonus: number;
+  ecoDelta: number;
+  happyDelta: number;
+  waterDelta: number;
+  materialsBonus: number;
+}
+
+export type SimSpeed = 0 | 1 | 2 | 4;
+
+export interface TileSynergyInfo {
+  coordKey: string;
+  gx: number;
+  gz: number;
+  score: number; // -1 to +3
+  creditBonus: number;
+  summary: string;
+}
+
+export interface CityEventChoice {
+  id: string;
+  label: string;
+  effectText: string;
+  creditsDelta?: number;
+  happinessDelta?: number;
+  ecoDelta?: number;
+  milkDelta?: number;
+  cropsDelta?: number;
+  materialsDelta?: number;
+  xpReward?: number;
+}
+
+export interface CityEventPrompt {
+  id: string;
+  title: string;
+  category: 'economy' | 'weather' | 'culture' | 'tech';
+  description: string;
+  choices: [CityEventChoice, CityEventChoice];
+}
+
 export type ToolMode =
   | BuildingType
   | 'select'
   | 'route'
   | 'demolish';
 
-export type CameraPreset = 'isometric' | 'street' | 'topdown';
+export type CameraPreset = 'isometric' | 'street' | 'topdown' | 'tour';
+
+export interface AudioSettingsState {
+  sfxEnabled: boolean;
+  sfxVolume: number; // 0..100
+  bgmEnabled: boolean;
+  bgmVolume: number; // 0..100
+}
 
 export interface PlacedEntity {
   id: string;
