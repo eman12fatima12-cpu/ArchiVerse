@@ -1918,11 +1918,17 @@ export default function App() {
             setAtmosphericFog((prev) => {
               const next = !prev;
               synthAudio.playRoute();
-              showNotice(
-                next
-                  ? 'Atmospheric Fog ON across Rain, Storm, Snow, Aurora & Meteor Shower'
-                  : 'Atmospheric Fog OFF (Crisp Clear Horizon)',
-              );
+              if (!next) {
+                showNotice('Atmospheric Fog OFF (Crisp Clear Horizon)');
+              } else if (weatherMode === 'clear') {
+                showNotice(
+                  'Atmospheric Fog ON — select Rain, Storm, Snow, Aurora, or Meteor Shower',
+                );
+              } else {
+                showNotice(
+                  `Atmospheric Fog ON for ${WEATHER_PROFILES[weatherMode].label}`,
+                );
+              }
               return next;
             });
           }}

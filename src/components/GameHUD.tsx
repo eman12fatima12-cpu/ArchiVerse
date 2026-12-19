@@ -670,35 +670,60 @@ export const GameHUD: React.FC<GameHUDProps> = ({
             <span>{pendingEvent ? 'Event Ready!' : 'City Event'}</span>
           </button>
 
-          {weatherMode !== 'clear' && (
-            <button
-              type="button"
-              onClick={() => setWeatherMenuOpen((o) => !o)}
-              title="Click to inspect or change active Weather Buffs & Hazard Risks"
-              className={`pointer-events-auto hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[10px] font-medium shadow-md cursor-pointer transition-colors ${
-                weatherMode === 'thunderstorm'
-                  ? 'bg-indigo-950/90 border-sky-400/70 text-sky-200'
-                  : weatherMode === 'meteor_shower'
-                    ? 'bg-amber-950/90 border-amber-400/70 text-amber-200'
-                    : 'bg-slate-950/90 border-slate-700/80 text-slate-200'
-              }`}
-            >
-              {weatherMode === 'thunderstorm' ? (
-                <CloudLightning className="w-3.5 h-3.5 text-sky-300" />
-              ) : weatherMode === 'meteor_shower' ? (
-                <Flame className="w-3.5 h-3.5 text-amber-300" />
-              ) : weatherMode === 'rain' ? (
-                <CloudRain className="w-3.5 h-3.5 text-sky-300" />
-              ) : weatherMode === 'snow' ? (
-                <CloudSnow className="w-3.5 h-3.5 text-slate-100" />
-              ) : (
-                <Sparkles className="w-3.5 h-3.5 text-teal-300" />
-              )}
-              <span>{WEATHER_PROFILES[weatherMode].label}</span>
-              <span className="text-emerald-300">· {WEATHER_PROFILES[weatherMode].buffSummary.split('·')[0]}</span>
-              {atmosphericFog && <span className="text-sky-300">· Fog</span>}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setWeatherMenuOpen((o) => !o)}
+            title="Select Weather (Clear, Rain, Thunderstorm, Snow, Aurora, Meteor Shower) & Atmospheric Fog"
+            className={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium shadow-md cursor-pointer transition-colors ${
+              weatherMode === 'thunderstorm'
+                ? 'bg-indigo-950/95 border-sky-400/70 text-sky-200'
+                : weatherMode === 'meteor_shower'
+                  ? 'bg-amber-950/95 border-amber-400/70 text-amber-200'
+                  : weatherMode !== 'clear'
+                    ? 'bg-sky-950/95 border-sky-400/70 text-sky-100'
+                    : 'bg-slate-950/90 border-slate-700/80 text-slate-200 hover:border-sky-400/70'
+            }`}
+          >
+            {weatherMode === 'thunderstorm' ? (
+              <CloudLightning className="w-3.5 h-3.5 text-sky-300" />
+            ) : weatherMode === 'meteor_shower' ? (
+              <Flame className="w-3.5 h-3.5 text-amber-300" />
+            ) : weatherMode === 'rain' ? (
+              <CloudRain className="w-3.5 h-3.5 text-sky-300" />
+            ) : weatherMode === 'snow' ? (
+              <CloudSnow className="w-3.5 h-3.5 text-slate-100" />
+            ) : weatherMode === 'aurora' ? (
+              <Sparkles className="w-3.5 h-3.5 text-teal-300" />
+            ) : (
+              <Sun className="w-3.5 h-3.5 text-amber-300" />
+            )}
+            <span>{WEATHER_PROFILES[weatherMode].shortLabel}</span>
+            {weatherMode !== 'clear' && (
+              <span className="hidden md:inline text-emerald-300 text-[10px]">
+                · {WEATHER_PROFILES[weatherMode].buffSummary.split('·')[0]}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const turningOn = !atmosphericFog;
+              onToggleAtmosphericFog();
+              if (turningOn && weatherMode === 'clear') {
+                setWeatherMenuOpen(true);
+              }
+            }}
+            title="Toggle Atmospheric Fog across Rain, Thunderstorm, Snow, Aurora & Meteor Shower modes"
+            className={`pointer-events-auto inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold shadow-md cursor-pointer transition-colors ${
+              atmosphericFog
+                ? 'bg-sky-500/25 border-sky-400 text-sky-100 hover:bg-sky-500/35'
+                : 'bg-slate-950/90 border-slate-700/80 text-slate-400 hover:text-slate-200 hover:border-slate-500'
+            }`}
+          >
+            <CloudFog className={`w-3.5 h-3.5 ${atmosphericFog ? 'text-sky-300' : 'text-slate-500'}`} />
+            <span>Fog {atmosphericFog ? 'ON' : 'OFF'}</span>
+          </button>
         </div>
       </div>
 
@@ -1032,90 +1057,6 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       )}
                       <span>{WEATHER_PROFILES[weatherMode].shortLabel}</span>
                     </button>
-
-                    {weatherMenuOpen && (
-                      <div className="fixed bottom-28 left-1/2 -translate-x-1/2 sm:left-auto sm:translate-x-0 sm:right-6 z-40 w-[min(360px,92vw)] bg-[#0c1220] border border-slate-700 rounded-xl shadow-2xl p-2.5 space-y-1.5">
-                        <div className="flex items-center justify-between px-1 pb-1 border-b border-slate-800">
-                          <span className="text-[11px] font-semibold text-white">
-                            Dynamic Particle Weather · Buffs &amp; Risks
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setWeatherMenuOpen(false)}
-                            className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
-                          >
-                            Close
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={onToggleAtmosphericFog}
-                          className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer transition-colors ${
-                            atmosphericFog
-                              ? 'bg-sky-500/15 border-sky-400/70 text-sky-100'
-                              : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2 text-left">
-                            <CloudFog className={`w-3.5 h-3.5 shrink-0 ${atmosphericFog ? 'text-sky-300' : 'text-slate-500'}`} />
-                            <div>
-                              <div className="text-[11px] font-semibold leading-tight">Atmospheric Fog</div>
-                              <div className="text-[9.5px] text-slate-400 leading-tight mt-0.5">
-                                Volumetric mist &amp; horizon haze in Rain, Storm, Snow, Aurora &amp; Meteor
-                              </div>
-                            </div>
-                          </div>
-                          <span
-                            className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
-                              atmosphericFog
-                                ? 'bg-sky-400/20 border-sky-400 text-sky-200'
-                                : 'bg-slate-800 border-slate-700 text-slate-400'
-                            }`}
-                          >
-                            {atmosphericFog ? 'ON' : 'OFF'}
-                          </span>
-                        </button>
-                        {(
-                          [
-                            'clear',
-                            'rain',
-                            'thunderstorm',
-                            'snow',
-                            'aurora',
-                            'meteor_shower',
-                          ] as WeatherMode[]
-                        ).map((wId) => {
-                          const wp = WEATHER_PROFILES[wId];
-                          const active = weatherMode === wId;
-                          return (
-                            <button
-                              key={wId}
-                              type="button"
-                              onClick={() => {
-                                onSelectWeatherMode(wId);
-                                setWeatherMenuOpen(false);
-                              }}
-                              className={`w-full text-left px-2.5 py-1.5 rounded-lg border cursor-pointer transition-colors ${
-                                active
-                                  ? 'bg-sky-500/20 border-sky-400 text-white'
-                                  : 'bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-200'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between text-[11px] font-semibold">
-                                <span>{wp.label}</span>
-                                {active && <span className="text-[10px] text-sky-300">Active</span>}
-                              </div>
-                              <div className="text-[10px] text-emerald-300 mt-0.5">
-                                Buff: {wp.buffSummary}
-                              </div>
-                              <div className="text-[10px] text-amber-300/90 mt-0.5">
-                                {wp.hazardSummary}
-                              </div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
                   </div>
 
                   <button
@@ -1261,6 +1202,99 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           )}
         </div>
       </div>
+
+      {weatherMenuOpen && (
+        <div className="pointer-events-auto fixed top-28 left-1/2 -translate-x-1/2 sm:left-3 sm:translate-x-0 z-50 w-[min(360px,92vw)] max-h-[65vh] overflow-y-auto arch-scroll bg-[#0c1220] border border-slate-700 rounded-xl shadow-2xl p-2.5 space-y-1.5">
+          <div className="flex items-center justify-between px-1 pb-1 border-b border-slate-800">
+            <span className="text-[11px] font-semibold text-white">
+              Dynamic Particle Weather · Buffs &amp; Risks
+            </span>
+            <button
+              type="button"
+              onClick={() => setWeatherMenuOpen(false)}
+              className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleAtmosphericFog}
+            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border cursor-pointer transition-colors ${
+              atmosphericFog
+                ? 'bg-sky-500/15 border-sky-400/70 text-sky-100'
+                : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <div className="flex items-center gap-2 text-left">
+              <CloudFog className={`w-3.5 h-3.5 shrink-0 ${atmosphericFog ? 'text-sky-300' : 'text-slate-500'}`} />
+              <div>
+                <div className="text-[11px] font-semibold leading-tight">Atmospheric Fog</div>
+                <div className="text-[9.5px] text-slate-400 leading-tight mt-0.5">
+                  Volumetric mist &amp; horizon haze in Rain, Storm, Snow, Aurora &amp; Meteor
+                </div>
+              </div>
+            </div>
+            <span
+              className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
+                atmosphericFog
+                  ? 'bg-sky-400/20 border-sky-400 text-sky-200'
+                  : 'bg-slate-800 border-slate-700 text-slate-400'
+              }`}
+            >
+              {atmosphericFog ? 'ON' : 'OFF'}
+            </span>
+          </button>
+          {(
+            [
+              'clear',
+              'rain',
+              'thunderstorm',
+              'snow',
+              'aurora',
+              'meteor_shower',
+            ] as WeatherMode[]
+          ).map((wId) => {
+            const wp = WEATHER_PROFILES[wId];
+            const active = weatherMode === wId;
+            const supportsFog = wId !== 'clear';
+            return (
+              <button
+                key={wId}
+                type="button"
+                onClick={() => {
+                  onSelectWeatherMode(wId);
+                  setWeatherMenuOpen(false);
+                }}
+                className={`w-full text-left px-2.5 py-1.5 rounded-lg border cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-sky-500/20 border-sky-400 text-white'
+                    : 'bg-slate-900/80 border-slate-800 hover:border-slate-600 text-slate-200'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold">
+                  <span>{wp.label}</span>
+                  <span className="flex items-center gap-1.5">
+                    {supportsFog && atmosphericFog && (
+                      <span className="inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-[9px] font-medium text-sky-200">
+                        <CloudFog className="w-2.5 h-2.5" />
+                        Fog
+                      </span>
+                    )}
+                    {active && <span className="text-[10px] text-sky-300">Active</span>}
+                  </span>
+                </div>
+                <div className="text-[10px] text-emerald-300 mt-0.5">
+                  Buff: {wp.buffSummary}
+                </div>
+                <div className="text-[10px] text-amber-300/90 mt-0.5">
+                  {wp.hazardSummary}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

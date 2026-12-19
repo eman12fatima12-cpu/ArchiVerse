@@ -171,6 +171,12 @@ const _synColor = new THREE.Color();
 const _fogTarget = new THREE.Color();
 const _skyTopTarget = new THREE.Color();
 const _skyBotTarget = new THREE.Color();
+const _activeFogColor = new THREE.Color();
+const _activeSkyTop = new THREE.Color();
+const _activeSkyBot = new THREE.Color();
+const _flashSkyTop = new THREE.Color('#4f73a3');
+const _flashSkyBot = new THREE.Color('#cfe4ff');
+const _flashFogColor = new THREE.Color('#9fc2ed');
 
 export class CityViewportController {
   private container: HTMLElement;
@@ -221,10 +227,18 @@ export class CityViewportController {
   private weatherPositions: Float32Array;
   private weatherSeeds: Float32Array;
   private weatherCount = 0;
+  private snowLargePoints: THREE.Points;
+  private snowLargePositions: Float32Array;
+  private snowLargeSeeds: Float32Array; // [phase, speed, driftX, driftZ]
+  private snowLargeCount = 0;
   private rainStreaks: THREE.LineSegments;
   private rainPositions: Float32Array;
   private rainState: Float32Array; // [x, y, z, speedFactor] per rain droplet
   private rainCount = 0;
+  private rainDropletPoints: THREE.Points;
+  private rainDropletPositions: Float32Array;
+  private rainDropletSpeeds: Float32Array;
+  private rainDropletCount = 0;
   private rainSplashPoints: THREE.Points;
   private rainSplashPositions: Float32Array;
   private rainSplashSeeds: Float32Array;
@@ -234,11 +248,15 @@ export class CityViewportController {
   private fogMistSeeds: Float32Array; // [baseY, speedX, speedZ, phase]
   private fogMistCount = 0;
   private atmosphericFogEnabled = true;
-  private lightningBolt: THREE.Line;
+  private lightningBolt: THREE.LineSegments;
+  private lightningImpactPoints: THREE.Points;
+  private lightningPointLight: THREE.PointLight;
   private lightningFlashRemaining = 0;
-  private lightningNextCooldown = 3.2;
+  private readonly lightningFlashDuration = 0.42;
+  private lightningNextCooldown = 2.4;
   private baseSunIntensity = 2.35;
   private activeWeatherSunIntensity = 2.35;
+  private activeWeatherHemiIntensity = 0.88;
   private baseHemiIntensity = 0.88;
   private baseSkyTop = '#1f5b91';
   private baseSkyHorizon = '#d9e8f5';
@@ -807,8 +825,38 @@ export class CityViewportController {
     this.weatherPoints.frustumCulled = false;
     this.scene.add(this.weatherPoints);
 
+    // Secondary Foreground Crystalline Snowflakes (6-point depth parallax layer)
+    this.snowLargeCount = this.isConstrainedDevice ? 120 : 260;
+    this.snowLargePositions = new Float32Array(this.snowLargeCount * 3);
+    this.snowLargeSeeds = new Float32Array(this.snowLargeCount * 4);
+    for (let i = 0; i < this.snowLargeCount; i += 1) {
+      const sb = i * 4;
+      this.snowLargePositions[i * 3] = (Math.random() - 0.5) * 46;
+      this.snowLargePositions[i * 3 + 1] = Math.random() * 20;
+      this.snowLargePositions[i * 3 + 2] = (Math.random() - 0.5) * 46;
+      this.snowLargeSeeds[sb] = Math.random() * Math.PI * 2;
+      this.snowLargeSeeds[sb + 1] = 1.4 + Math.random() * 1.4;
+      this.snowLargeSeeds[sb + 2] = (Math.random() - 0.5) * 1.1;
+      this.snowLargeSeeds[sb + 3] = (Math.random() - 0.5) * 0.9;
+    }
+    const slGeo = new THREE.BufferGeometry();
+    slGeo.setAttribute('position', new THREE.BufferAttribute(this.snowLargePositions, 3));
+    const slMat = new THREE.PointsMaterial({
+      color: 0xffffff,
+      map: this.textures.snowflake,
+      size: 0.95,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.94,
+      depthWrite: false,
+    });
+    this.snowLargePoints = new THREE.Points(slGeo, slMat);
+    this.snowLargePoints.visible = false;
+    this.snowLargePoints.frustumCulled = false;
+    this.scene.add(this.snowLargePoints);
+
     // 3D Slanted Falling Rain Droplet Streaks (Rain & Thunderstorm)
-    this.rainCount = this.isConstrainedDevice ? 300 : 600;
+    this.rainCount = this.isConstrainedDevice ? 300 : 620;
     this.rainPositions = new Float32Array(this.rainCount * 2 * 3);
     this.rainState = new Float32Array(this.rainCount * 4);
     for (let i = 0; i < this.rainCount; i += 1) {
@@ -816,14 +864,14 @@ export class CityViewportController {
       this.rainState[sb] = (Math.random() - 0.5) * 48;
       this.rainState[sb + 1] = Math.random() * 22;
       this.rainState[sb + 2] = (Math.random() - 0.5) * 48;
-      this.rainState[sb + 3] = 0.82 + Math.random() * 0.36;
+      this.rainState[sb + 3] = 0.82 + Math.random() * 0.38;
     }
     const rGeo = new THREE.BufferGeometry();
     rGeo.setAttribute('position', new THREE.BufferAttribute(this.rainPositions, 3));
     const rMat = new THREE.LineBasicMaterial({
       color: 0xa5d8ff,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.68,
       depthWrite: false,
     });
     this.rainStreaks = new THREE.LineSegments(rGeo, rMat);
@@ -831,8 +879,34 @@ export class CityViewportController {
     this.rainStreaks.frustumCulled = false;
     this.scene.add(this.rainStreaks);
 
+    // Glistening Teardrop Rain Droplet Sprites (visible at every angle/DPR)
+    this.rainDropletCount = this.isConstrainedDevice ? 140 : 280;
+    this.rainDropletPositions = new Float32Array(this.rainDropletCount * 3);
+    this.rainDropletSpeeds = new Float32Array(this.rainDropletCount);
+    for (let i = 0; i < this.rainDropletCount; i += 1) {
+      this.rainDropletPositions[i * 3] = (Math.random() - 0.5) * 46;
+      this.rainDropletPositions[i * 3 + 1] = Math.random() * 21;
+      this.rainDropletPositions[i * 3 + 2] = (Math.random() - 0.5) * 46;
+      this.rainDropletSpeeds[i] = 0.85 + Math.random() * 0.4;
+    }
+    const rdGeo = new THREE.BufferGeometry();
+    rdGeo.setAttribute('position', new THREE.BufferAttribute(this.rainDropletPositions, 3));
+    const rdMat = new THREE.PointsMaterial({
+      color: 0xdcf0ff,
+      map: this.textures.rainDroplet,
+      size: 0.88,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    this.rainDropletPoints = new THREE.Points(rdGeo, rdMat);
+    this.rainDropletPoints.visible = false;
+    this.rainDropletPoints.frustumCulled = false;
+    this.scene.add(this.rainDropletPoints);
+
     // Ground & Rooftop Raindrop Splash Ripples
-    this.rainSplashCount = this.isConstrainedDevice ? 90 : 180;
+    this.rainSplashCount = this.isConstrainedDevice ? 100 : 200;
     this.rainSplashPositions = new Float32Array(this.rainSplashCount * 3);
     this.rainSplashSeeds = new Float32Array(this.rainSplashCount);
     for (let i = 0; i < this.rainSplashCount; i += 1) {
@@ -844,12 +918,12 @@ export class CityViewportController {
     const rsGeo = new THREE.BufferGeometry();
     rsGeo.setAttribute('position', new THREE.BufferAttribute(this.rainSplashPositions, 3));
     const rsMat = new THREE.PointsMaterial({
-      color: 0xcbe7ff,
+      color: 0xdbeeff,
       map: this.textures.rainSplash,
-      size: 0.65,
+      size: 0.78,
       sizeAttenuation: true,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.58,
       depthWrite: false,
     });
     this.rainSplashPoints = new THREE.Points(rsGeo, rsMat);
@@ -890,19 +964,48 @@ export class CityViewportController {
     this.fogMistPoints.renderOrder = 2;
     this.scene.add(this.fogMistPoints);
 
-    // 3D Thunderstorm Jagged Lightning Bolt (pre-allocated buffer)
-    const boltVerts = new Float32Array(7 * 3);
+    // 3D Thunderstorm Forked Lightning Bolt System (10 main segments + 6 branch segments = 16 segments = 32 verts)
+    const boltVerts = new Float32Array(16 * 2 * 3);
     const boltGeo = new THREE.BufferGeometry();
     boltGeo.setAttribute('position', new THREE.BufferAttribute(boltVerts, 3));
     const boltMat = new THREE.LineBasicMaterial({
-      color: 0xe0f2fe,
+      color: 0xf0f9ff,
       transparent: true,
-      opacity: 0.95,
+      opacity: 1,
+      depthWrite: false,
+      fog: false,
     });
-    this.lightningBolt = new THREE.Line(boltGeo, boltMat);
+    this.lightningBolt = new THREE.LineSegments(boltGeo, boltMat);
     this.lightningBolt.visible = false;
     this.lightningBolt.frustumCulled = false;
+    this.lightningBolt.renderOrder = 4;
     this.scene.add(this.lightningBolt);
+
+    // Glowing cloud-origin & ground-impact flare sprites for lightning strikes
+    const impactVerts = new Float32Array(2 * 3);
+    const impactGeo = new THREE.BufferGeometry();
+    impactGeo.setAttribute('position', new THREE.BufferAttribute(impactVerts, 3));
+    const impactMat = new THREE.PointsMaterial({
+      color: 0xe0f2fe,
+      map: this.textures.softParticle,
+      size: 12,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    this.lightningImpactPoints = new THREE.Points(impactGeo, impactMat);
+    this.lightningImpactPoints.visible = false;
+    this.lightningImpactPoints.frustumCulled = false;
+    this.lightningImpactPoints.renderOrder = 5;
+    this.scene.add(this.lightningImpactPoints);
+
+    // Electric blue-white lightning strike PointLight illuminating nearby buildings & roads
+    this.lightningPointLight = new THREE.PointLight(0xdbeafe, 0, 72, 1.4);
+    this.lightningPointLight.position.set(0, 14, 0);
+    this.scene.add(this.lightningPointLight);
 
     // 3D Meteor Shower Shooting Streaks (pre-allocated LineSegments)
     this.meteorPositions = new Float32Array(this.meteorCount * 2 * 3);
@@ -1244,40 +1347,142 @@ export class CityViewportController {
   }
 
   private triggerLightningBolt(): void {
-    const bx = (Math.random() - 0.5) * 32;
-    const bz = (Math.random() - 0.5) * 32;
+    const bx = (Math.random() - 0.5) * 30;
+    const bz = (Math.random() - 0.5) * 30;
+    const topY = 26;
+    const groundY = 0.6;
     const pos = this.lightningBolt.geometry.getAttribute('position') as THREE.BufferAttribute;
     const arr = pos.array as Float32Array;
-    for (let s = 0; s < 7; s += 1) {
-      const t = s / 6;
-      const jitterX = s === 0 || s === 6 ? 0 : (Math.random() - 0.5) * 2.4;
-      const jitterZ = s === 0 || s === 6 ? 0 : (Math.random() - 0.5) * 2.4;
-      arr[s * 3] = bx + jitterX;
-      arr[s * 3 + 1] = 24 * (1 - t) + 1.2;
-      arr[s * 3 + 2] = bz + jitterZ;
+
+    // 10-segment jagged primary lightning trunk
+    let prevX = bx + (Math.random() - 0.5) * 1.4;
+    let prevY = topY;
+    let prevZ = bz + (Math.random() - 0.5) * 1.4;
+    const startX = prevX;
+    const startZ = prevZ;
+
+    let fork1X = prevX;
+    let fork1Y = prevY;
+    let fork1Z = prevZ;
+    let fork2X = prevX;
+    let fork2Y = prevY;
+    let fork2Z = prevZ;
+    let fork3X = prevX;
+    let fork3Y = prevY;
+    let fork3Z = prevZ;
+
+    let seg = 0;
+    for (let s = 1; s <= 10; s += 1) {
+      const t = s / 10;
+      const nextX = s === 10 ? bx : bx + (Math.random() - 0.5) * 3.4 * (1 - t * 0.45);
+      const nextY = topY * (1 - t) + groundY * t;
+      const nextZ = s === 10 ? bz : bz + (Math.random() - 0.5) * 3.4 * (1 - t * 0.45);
+      const o = seg * 6;
+      arr[o] = prevX;
+      arr[o + 1] = prevY;
+      arr[o + 2] = prevZ;
+      arr[o + 3] = nextX;
+      arr[o + 4] = nextY;
+      arr[o + 5] = nextZ;
+      if (s === 3) {
+        fork1X = nextX;
+        fork1Y = nextY;
+        fork1Z = nextZ;
+      } else if (s === 5) {
+        fork2X = nextX;
+        fork2Y = nextY;
+        fork2Z = nextZ;
+      } else if (s === 7) {
+        fork3X = nextX;
+        fork3Y = nextY;
+        fork3Z = nextZ;
+      }
+      prevX = nextX;
+      prevY = nextY;
+      prevZ = nextZ;
+      seg += 1;
+    }
+
+    // 3 secondary angled lightning forks (2 segments each = 6 segments)
+    const forks: Array<[number, number, number, number, number]> = [
+      [fork1X, fork1Y, fork1Z, (Math.random() > 0.5 ? 1 : -1) * (2.6 + Math.random() * 2.2), (Math.random() - 0.5) * 3.0],
+      [fork2X, fork2Y, fork2Z, (Math.random() > 0.5 ? 1 : -1) * (2.4 + Math.random() * 2.0), (Math.random() - 0.5) * 2.8],
+      [fork3X, fork3Y, fork3Z, (Math.random() > 0.5 ? 1 : -1) * (1.8 + Math.random() * 1.8), (Math.random() - 0.5) * 2.2],
+    ];
+    for (let f = 0; f < forks.length; f += 1) {
+      const [fx, fy, fz, dx, dz] = forks[f];
+      const midX = fx + dx * 0.5 + (Math.random() - 0.5) * 1.0;
+      const midY = fy - 2.6 - Math.random() * 1.2;
+      const midZ = fz + dz * 0.5 + (Math.random() - 0.5) * 1.0;
+      const endX = fx + dx;
+      const endY = Math.max(1.2, midY - 2.4 - Math.random() * 1.4);
+      const endZ = fz + dz;
+      const o1 = seg * 6;
+      arr[o1] = fx;
+      arr[o1 + 1] = fy;
+      arr[o1 + 2] = fz;
+      arr[o1 + 3] = midX;
+      arr[o1 + 4] = midY;
+      arr[o1 + 5] = midZ;
+      seg += 1;
+      const o2 = seg * 6;
+      arr[o2] = midX;
+      arr[o2 + 1] = midY;
+      arr[o2 + 2] = midZ;
+      arr[o2 + 3] = endX;
+      arr[o2 + 4] = endY;
+      arr[o2 + 5] = endZ;
+      seg += 1;
     }
     pos.needsUpdate = true;
+
+    // Position additive glow flares at cloud origin and ground strike point
+    const iAttr = this.lightningImpactPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const iArr = iAttr.array as Float32Array;
+    iArr[0] = startX;
+    iArr[1] = topY - 1.2;
+    iArr[2] = startZ;
+    iArr[3] = bx;
+    iArr[4] = groundY + 1.4;
+    iArr[5] = bz;
+    iAttr.needsUpdate = true;
+
+    this.lightningPointLight.position.set(bx, 11, bz);
     this.lightningBolt.visible = true;
-    this.lightningFlashRemaining = 0.16;
+    this.lightningImpactPoints.visible = true;
+    this.lightningFlashRemaining = this.lightningFlashDuration;
   }
 
   private applyWeather(weather: WeatherMode): void {
     this.currentWeatherMode = weather;
     const mat = this.weatherPoints.material as THREE.PointsMaterial;
+    const snowLargeMat = this.snowLargePoints.material as THREE.PointsMaterial;
     const rainMat = this.rainStreaks.material as THREE.LineBasicMaterial;
+    const dropMat = this.rainDropletPoints.material as THREE.PointsMaterial;
     const splashMat = this.rainSplashPoints.material as THREE.PointsMaterial;
     const mistMat = this.fogMistPoints.material as THREE.PointsMaterial;
     const theme = resolveEraTheme(this.currentEra, this.currentThemeVariant, this.currentLightingMode);
     const isNight = theme.isNight;
 
     this.lightningBolt.visible = false;
+    this.lightningImpactPoints.visible = false;
+    this.lightningPointLight.intensity = 0;
     this.lightningFlashRemaining = 0;
     this.meteorStreaks.visible = weather === 'meteor_shower';
     this.starPoints.visible = isNight || weather === 'meteor_shower';
 
     const isRainOrStorm = weather === 'rain' || weather === 'thunderstorm';
+    const isSnow = weather === 'snow';
     this.rainStreaks.visible = isRainOrStorm;
+    this.rainDropletPoints.visible = isRainOrStorm;
     this.rainSplashPoints.visible = isRainOrStorm;
+    this.snowLargePoints.visible = isSnow;
+
+    const desiredMap = isSnow ? this.textures.snowflake : this.textures.softParticle;
+    if (mat.map !== desiredMap) {
+      mat.map = desiredMap;
+      mat.needsUpdate = true;
+    }
 
     _fogTarget.set(this.baseFogColor);
     _skyTopTarget.set(this.baseSkyTop);
@@ -1295,11 +1500,14 @@ export class CityViewportController {
       this.weatherPoints.visible = true;
       if (weather === 'rain') {
         rainMat.color.setHex(0xbfe3ff);
-        rainMat.opacity = 0.62;
-        splashMat.opacity = 0.48;
+        rainMat.opacity = 0.68;
+        dropMat.color.setHex(0xe0f2fe);
+        dropMat.size = 0.85;
+        dropMat.opacity = 0.72;
+        splashMat.opacity = 0.56;
         mat.color.setHex(0xbae6fd);
-        mat.size = 0.24;
-        mat.opacity = 0.36;
+        mat.size = 0.28;
+        mat.opacity = 0.42;
         this.activeWeatherSunIntensity = this.baseSunIntensity * 0.78;
         if (fogActive) {
           mistMat.color.setHex(isNight ? 0x6488b4 : 0x9ec6e8);
@@ -1311,13 +1519,16 @@ export class CityViewportController {
         }
       } else if (weather === 'thunderstorm') {
         rainMat.color.setHex(0x93c5fd);
-        rainMat.opacity = 0.8;
-        splashMat.opacity = 0.64;
+        rainMat.opacity = 0.86;
+        dropMat.color.setHex(0xbfdbfe);
+        dropMat.size = 1.02;
+        dropMat.opacity = 0.86;
+        splashMat.opacity = 0.72;
         mat.color.setHex(0x93c5fd);
-        mat.size = 0.28;
-        mat.opacity = 0.45;
-        this.lightningNextCooldown = 1.1;
-        this.activeWeatherSunIntensity = this.baseSunIntensity * 0.54;
+        mat.size = 0.34;
+        mat.opacity = 0.5;
+        this.lightningNextCooldown = 0.55;
+        this.activeWeatherSunIntensity = this.baseSunIntensity * 0.5;
         hemiIntensity = Math.max(0.32, this.baseHemiIntensity * 0.82);
         if (fogActive) {
           mistMat.color.setHex(isNight ? 0x3b5378 : 0x6482a8);
@@ -1329,8 +1540,10 @@ export class CityViewportController {
         }
       } else if (weather === 'snow') {
         mat.color.setHex(0xf8fafc);
-        mat.size = 0.52;
+        mat.size = 0.62;
         mat.opacity = 0.92;
+        snowLargeMat.opacity = isNight ? 0.96 : 0.9;
+        snowLargeMat.size = 0.96;
         this.activeWeatherSunIntensity = this.baseSunIntensity * 0.88;
         hemiIntensity = this.baseHemiIntensity + 0.1;
         if (fogActive) {
@@ -1371,6 +1584,11 @@ export class CityViewportController {
         }
       }
     }
+
+    this.activeWeatherHemiIntensity = hemiIntensity;
+    _activeFogColor.copy(_fogTarget);
+    _activeSkyTop.copy(_skyTopTarget);
+    _activeSkyBot.copy(_skyBotTarget);
 
     this.sunLight.intensity = this.activeWeatherSunIntensity;
     this.hemiLight.intensity = hemiIntensity;
@@ -2768,30 +2986,49 @@ export class CityViewportController {
           }
           rAttr.needsUpdate = true;
 
-          // 2. Ground & street raindrop splash rings
+          // 2. Glistening teardrop rain droplet sprites
+          const rdAttr = this.rainDropletPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+          const rdPos = this.rainDropletPositions;
+          const rdSpd = this.rainDropletSpeeds;
+          for (let i = 0; i < this.rainDropletCount; i += 1) {
+            const idx = i * 3;
+            const spd = rdSpd[i];
+            rdPos[idx] += windX * spd * 0.88 * dt;
+            rdPos[idx + 1] -= fallY * spd * 0.88 * dt;
+            rdPos[idx + 2] += windZ * spd * 0.88 * dt;
+            if (rdPos[idx + 1] < 0.05 || rdPos[idx] < -26 || rdPos[idx + 2] > 26) {
+              rdPos[idx] = (Math.random() - 0.5) * 48;
+              rdPos[idx + 1] = 19.5 + Math.random() * 4;
+              rdPos[idx + 2] = (Math.random() - 0.5) * 48;
+            }
+          }
+          rdAttr.needsUpdate = true;
+
+          // 3. Ground & street raindrop splash rings
           const sAttr = this.rainSplashPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
           const sPos = this.rainSplashPositions;
           const sSeeds = this.rainSplashSeeds;
-          const splashRate = isStorm ? 2.6 : 1.7;
+          const splashRate = isStorm ? 2.8 : 1.9;
           for (let i = 0; i < this.rainSplashCount; i += 1) {
             sSeeds[i] += dt * splashRate;
             if (sSeeds[i] >= 1) {
               sSeeds[i] -= 1;
-              sPos[i * 3] = ((Math.sin(i * 19.3 + elapsed * 7.1) * 0.5 + 0.5) - 0.5) * 40;
+              sPos[i * 3] = (Math.random() - 0.5) * 40;
               sPos[i * 3 + 1] = 0.095;
-              sPos[i * 3 + 2] = ((Math.cos(i * 23.7 + elapsed * 5.9) * 0.5 + 0.5) - 0.5) * 40;
+              sPos[i * 3 + 2] = (Math.random() - 0.5) * 40;
             }
           }
           sAttr.needsUpdate = true;
 
-          // 3. Fine airborne rain mist spray
+          // 4. Fine airborne rain mist spray
           for (let i = 0; i < this.weatherCount; i += 1) {
             const idx = i * 3;
             pos[idx] += dt * windX * 0.7;
             pos[idx + 1] -= dt * fallY * 0.75;
             if (pos[idx + 1] < 0 || pos[idx] < -26) {
-              pos[idx + 1] = 19 + (seeds[i] % 3);
-              pos[idx] = ((seeds[i] * 7.6) % 48) - 22;
+              pos[idx + 1] = 19 + Math.random() * 3;
+              pos[idx] = (Math.random() - 0.5) * 48;
+              pos[idx + 2] = (Math.random() - 0.5) * 48;
             }
           }
 
@@ -2799,30 +3036,81 @@ export class CityViewportController {
             this.lightningNextCooldown -= dt;
             if (this.lightningNextCooldown <= 0) {
               this.triggerLightningBolt();
-              this.lightningNextCooldown = 2.6 + (seeds[0] % 3.2);
+              this.lightningNextCooldown = 2.1 + Math.random() * 2.8;
             }
             if (this.lightningFlashRemaining > 0) {
-              this.lightningFlashRemaining -= dt;
-              this.sunLight.intensity = this.activeWeatherSunIntensity + 2.8;
+              this.lightningFlashRemaining = Math.max(0, this.lightningFlashRemaining - dt);
+              const u = 1 - this.lightningFlashRemaining / this.lightningFlashDuration;
+              // Double-pulse natural lightning strobe: bright spike -> quick dip -> after-flash -> fade
+              let flash = 0;
+              if (u < 0.22) {
+                flash = 1.0 - u * 1.4;
+              } else if (u < 0.34) {
+                flash = 0.14;
+              } else if (u < 0.56) {
+                flash = 0.88 * (1 - (u - 0.34) / 0.22);
+              } else {
+                flash = 0.28 * Math.pow(Math.max(0, 1 - (u - 0.56) / 0.44), 2);
+              }
+              const boltMat = this.lightningBolt.material as THREE.LineBasicMaterial;
+              const impactMat = this.lightningImpactPoints.material as THREE.PointsMaterial;
+              boltMat.opacity = Math.min(1, flash * 1.25);
+              impactMat.opacity = Math.min(0.95, flash * 0.95);
+              this.lightningPointLight.intensity = flash * 65;
+              this.sunLight.intensity = this.activeWeatherSunIntensity + flash * 3.8;
+              this.hemiLight.intensity = this.activeWeatherHemiIntensity + flash * 1.6;
+              this.skyUniforms.topColor.value.copy(_activeSkyTop).lerp(_flashSkyTop, flash * 0.72);
+              this.skyUniforms.bottomColor.value.copy(_activeSkyBot).lerp(_flashSkyBot, flash * 0.82);
+              if (this.scene.fog instanceof THREE.FogExp2) {
+                this.scene.fog.color.copy(_activeFogColor).lerp(_flashFogColor, flash * 0.72);
+              }
               if (this.lightningFlashRemaining <= 0) {
                 this.lightningBolt.visible = false;
+                this.lightningImpactPoints.visible = false;
+                this.lightningPointLight.intensity = 0;
                 this.sunLight.intensity = this.activeWeatherSunIntensity;
+                this.hemiLight.intensity = this.activeWeatherHemiIntensity;
+                this.skyUniforms.topColor.value.copy(_activeSkyTop);
+                this.skyUniforms.bottomColor.value.copy(_activeSkyBot);
+                if (this.scene.fog instanceof THREE.FogExp2) {
+                  this.scene.fog.color.copy(_activeFogColor);
+                }
               }
             }
           }
         } else if (this.currentWeatherMode === 'snow') {
-          // Soft swirling snowflakes with gentle cross-breeze & varied fall rates
+          // Distant fine flurries + uniform island-wide respawn
           for (let i = 0; i < this.weatherCount; i += 1) {
             const idx = i * 3;
             const s = seeds[i];
-            pos[idx] += (Math.sin(elapsed * 1.45 + s) * 1.05 - 0.35) * dt;
+            pos[idx] += (Math.sin(elapsed * 1.45 + s) * 1.1 - 0.35) * dt;
             pos[idx + 2] += Math.cos(elapsed * 1.15 + s * 1.3) * 0.85 * dt;
-            pos[idx + 1] -= (2.0 + (s % 1.3)) * dt;
+            pos[idx + 1] -= (2.0 + (s % 1.4)) * dt;
             if (pos[idx + 1] < 0.05) {
-              pos[idx + 1] = 19 + (s % 4);
-              pos[idx] = ((s * 7.9) % 48) - 24;
-              pos[idx + 2] = ((s * 5.7) % 48) - 24;
+              pos[idx + 1] = 19 + Math.random() * 4;
+              pos[idx] = (Math.random() - 0.5) * 48;
+              pos[idx + 2] = (Math.random() - 0.5) * 48;
             }
+          }
+          // Foreground large crystalline 6-point snowflakes drifting gently across camera
+          if (this.snowLargePoints.visible) {
+            const slAttr = this.snowLargePoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+            const slPos = this.snowLargePositions;
+            const slSeeds = this.snowLargeSeeds;
+            for (let i = 0; i < this.snowLargeCount; i += 1) {
+              const idx = i * 3;
+              const sb = i * 4;
+              const ph = slSeeds[sb];
+              slPos[idx] += (slSeeds[sb + 2] + Math.sin(elapsed * 1.1 + ph) * 0.9) * dt;
+              slPos[idx + 2] += (slSeeds[sb + 3] + Math.cos(elapsed * 0.9 + ph * 1.2) * 0.75) * dt;
+              slPos[idx + 1] -= slSeeds[sb + 1] * dt;
+              if (slPos[idx + 1] < 0.05) {
+                slPos[idx + 1] = 19 + Math.random() * 4;
+                slPos[idx] = (Math.random() - 0.5) * 46;
+                slPos[idx + 2] = (Math.random() - 0.5) * 46;
+              }
+            }
+            slAttr.needsUpdate = true;
           }
         } else if (this.currentWeatherMode === 'meteor_shower') {
           // Stardust ember glow + shooting meteor streaks overhead

@@ -17,6 +17,8 @@ export interface ProceduralTexturePack {
   contactShadow: THREE.CanvasTexture;
   softParticle: THREE.CanvasTexture;
   rainSplash: THREE.CanvasTexture;
+  snowflake: THREE.CanvasTexture;
+  rainDroplet: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -359,6 +361,61 @@ export function createProceduralTextures(
   splashCtx.fillRect(0, 0, 64, 64);
   const rainSplash = new THREE.CanvasTexture(splashCanvas);
 
+  // 11. Crisp 6-Point Crystalline Snowflake Texture
+  const [snowCanvas, snowCtx] = makeCanvas(64, 64);
+  snowCtx.clearRect(0, 0, 64, 64);
+  const snowGlow = snowCtx.createRadialGradient(32, 32, 1, 32, 32, 24);
+  snowGlow.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+  snowGlow.addColorStop(0.35, 'rgba(235, 246, 255, 0.45)');
+  snowGlow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  snowCtx.fillStyle = snowGlow;
+  snowCtx.fillRect(0, 0, 64, 64);
+  snowCtx.save();
+  snowCtx.translate(32, 32);
+  snowCtx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+  snowCtx.lineCap = 'round';
+  for (let arm = 0; arm < 6; arm += 1) {
+    snowCtx.save();
+    snowCtx.rotate((arm * Math.PI) / 3);
+    snowCtx.lineWidth = 2.4;
+    snowCtx.beginPath();
+    snowCtx.moveTo(0, 0);
+    snowCtx.lineTo(0, -24);
+    snowCtx.stroke();
+    snowCtx.lineWidth = 1.6;
+    snowCtx.beginPath();
+    snowCtx.moveTo(0, -10);
+    snowCtx.lineTo(-5.5, -15);
+    snowCtx.moveTo(0, -10);
+    snowCtx.lineTo(5.5, -15);
+    snowCtx.moveTo(0, -17);
+    snowCtx.lineTo(-4.5, -21.5);
+    snowCtx.moveTo(0, -17);
+    snowCtx.lineTo(4.5, -21.5);
+    snowCtx.stroke();
+    snowCtx.restore();
+  }
+  snowCtx.restore();
+  const snowflake = new THREE.CanvasTexture(snowCanvas);
+  snowflake.colorSpace = THREE.SRGBColorSpace;
+
+  // 12. Glistening Teardrop Rain Droplet Sprite Texture
+  const [dropCanvas, dropCtx] = makeCanvas(32, 64);
+  dropCtx.clearRect(0, 0, 32, 64);
+  const dropGrad = dropCtx.createLinearGradient(16, 4, 16, 58);
+  dropGrad.addColorStop(0, 'rgba(224, 242, 254, 0)');
+  dropGrad.addColorStop(0.45, 'rgba(186, 230, 253, 0.45)');
+  dropGrad.addColorStop(0.84, 'rgba(240, 249, 255, 0.95)');
+  dropGrad.addColorStop(1, 'rgba(255, 255, 255, 0.25)');
+  dropCtx.fillStyle = dropGrad;
+  dropCtx.beginPath();
+  dropCtx.moveTo(16, 4);
+  dropCtx.quadraticCurveTo(22, 38, 16, 56);
+  dropCtx.quadraticCurveTo(10, 38, 16, 4);
+  dropCtx.fill();
+  const rainDroplet = new THREE.CanvasTexture(dropCanvas);
+  rainDroplet.colorSpace = THREE.SRGBColorSpace;
+
   return {
     windowDay,
     windowNight,
@@ -376,6 +433,8 @@ export function createProceduralTextures(
     contactShadow,
     softParticle,
     rainSplash,
+    snowflake,
+    rainDroplet,
     dispose: () => {
       windowDay.dispose();
       windowNight.dispose();
@@ -393,6 +452,8 @@ export function createProceduralTextures(
       contactShadow.dispose();
       softParticle.dispose();
       rainSplash.dispose();
+      snowflake.dispose();
+      rainDroplet.dispose();
     },
   };
 }
