@@ -85,11 +85,19 @@ export type ToolMode =
 
 export type CameraPreset = 'isometric' | 'street' | 'topdown' | 'tour';
 
+export type MusicTrackId =
+  | 'auto'
+  | 'meadow_dawn'
+  | 'neon_lullaby'
+  | 'starlight_box'
+  | 'golden_mist';
+
 export interface AudioSettingsState {
   sfxEnabled: boolean;
   sfxVolume: number; // 0..100
   bgmEnabled: boolean;
   bgmVolume: number; // 0..100
+  musicTrack: MusicTrackId;
 }
 
 export interface PlacedEntity {

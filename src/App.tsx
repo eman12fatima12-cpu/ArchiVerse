@@ -78,6 +78,7 @@ import {
   CityEventPrompt,
   CityResources,
   LightingMode,
+  MusicTrackId,
   PlacedEntity,
   PlayerProgression,
   SimSpeed,
@@ -1493,6 +1494,26 @@ export default function App() {
     setAudioSettings(synthAudio.getSettings());
   };
 
+  const handleChangeMusicTrack = (track: MusicTrackId) => {
+    synthAudio.setMusicTrack(track);
+    setAudioSettings(synthAudio.getSettings());
+    showNotice(`Now Playing: ${synthAudio.getActiveTrackLabel()}`);
+  };
+
+  const handleCycleMusicTrack = () => {
+    const next = synthAudio.cycleMusicTrack();
+    setAudioSettings(synthAudio.getSettings());
+    showNotice(`Now Playing: ${next.label}`);
+  };
+
+  useEffect(() => {
+    synthAudio.setWeather(weatherMode);
+  }, [weatherMode]);
+
+  useEffect(() => {
+    synthAudio.setLightingMode(lightingMode);
+  }, [lightingMode]);
+
   const handleResetAudioDefaults = () => {
     synthAudio.resetDefaults();
     setAudioSettings(synthAudio.getSettings());
@@ -2102,6 +2123,8 @@ export default function App() {
             onChangeSfxVolume={handleChangeSfxVolume}
             onChangeBgmEnabled={handleChangeBgmEnabled}
             onChangeBgmVolume={handleChangeBgmVolume}
+            onChangeMusicTrack={handleChangeMusicTrack}
+            onCycleMusicTrack={handleCycleMusicTrack}
             onTestSfx={() => synthAudio.playTestSfx()}
             onResetDefaults={handleResetAudioDefaults}
             onClose={() => setActiveModal('none')}

@@ -1,6 +1,7 @@
 import React from 'react';
-import { Music2, RotateCcw, Sliders, Volume2, VolumeX, X } from 'lucide-react';
-import { AudioSettingsState, WorldEra } from '../types/archiverse';
+import { Music2, RotateCcw, SkipForward, Sliders, Volume2, VolumeX, X } from 'lucide-react';
+import { MUSIC_TRACKS } from '../audio/synth';
+import { AudioSettingsState, MusicTrackId, WorldEra } from '../types/archiverse';
 
 interface AudioSettingsModalProps {
   settings: AudioSettingsState;
@@ -9,6 +10,8 @@ interface AudioSettingsModalProps {
   onChangeSfxVolume: (volume: number) => void;
   onChangeBgmEnabled: (enabled: boolean) => void;
   onChangeBgmVolume: (volume: number) => void;
+  onChangeMusicTrack: (track: MusicTrackId) => void;
+  onCycleMusicTrack: () => void;
   onTestSfx: () => void;
   onResetDefaults: () => void;
   onClose: () => void;
@@ -21,16 +24,23 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
   onChangeSfxVolume,
   onChangeBgmEnabled,
   onChangeBgmVolume,
+  onChangeMusicTrack,
+  onCycleMusicTrack,
   onTestSfx,
   onResetDefaults,
   onClose,
 }) => {
-  const bgmThemeLabel =
+  const autoTrackLabel =
     era === 'prime_classical'
-      ? 'Old Era Acoustic Chimes'
+      ? 'Meadow Dawn (Old Era)'
       : era === 'neo_cyber'
-        ? 'New Era Ambient Synth'
-        : 'Harmony Ambient Pad';
+        ? 'Neon Lullaby (New Era)'
+        : 'Golden Horizon';
+  const activeMeta = MUSIC_TRACKS.find((t) => t.id === settings.musicTrack);
+  const bgmThemeLabel =
+    settings.musicTrack === 'auto'
+      ? `Auto · ${autoTrackLabel}`
+      : activeMeta?.label ?? 'Meadow Dawn';
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-4">
@@ -138,8 +148,8 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
                   }`}
                 />
                 <div>
-                  <div className="text-sm font-semibold text-white">Background Music</div>
-                  <div className="text-[11px] text-slate-400">{bgmThemeLabel}</div>
+                  <div className="text-sm font-semibold text-white">Background Music &amp; Ambience</div>
+                  <div className="text-[11px] text-slate-400">{bgmThemeLabel} · Living Nature Reverb</div>
                 </div>
               </div>
 
@@ -183,6 +193,47 @@ export const AudioSettingsModal: React.FC<AudioSettingsModalProps> = ({
                 }}
                 className="w-full accent-amber-400 cursor-pointer"
               />
+            </div>
+
+            <div className="pt-2 border-t border-slate-800/90 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-slate-200">
+                  Soft Songs &amp; Ambient Playlist
+                </span>
+                <button
+                  type="button"
+                  onClick={onCycleMusicTrack}
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] font-medium text-amber-200 cursor-pointer"
+                >
+                  <SkipForward className="w-3 h-3" />
+                  <span>Next Song</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-1 gap-1.5 max-h-44 overflow-y-auto arch-scroll pr-0.5">
+                {MUSIC_TRACKS.map((track) => {
+                  const selected = settings.musicTrack === track.id;
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      onClick={() => onChangeMusicTrack(track.id)}
+                      className={`w-full text-left px-2.5 py-1.5 rounded-lg border transition-colors cursor-pointer ${
+                        selected
+                          ? 'bg-amber-500/20 border-amber-400 text-white'
+                          : 'bg-slate-950/70 border-slate-800 hover:border-slate-600 text-slate-300'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs font-medium">
+                        <span>{track.label}</span>
+                        {selected && (
+                          <span className="text-[10px] text-amber-300 font-semibold">Playing</span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-slate-400">{track.mood}</div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 

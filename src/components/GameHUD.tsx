@@ -215,7 +215,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [weatherMenuOpen, setWeatherMenuOpen] = useState(false);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
   const [buildTab, setBuildTab] = useState<'all' | 'city' | 'farm_trade' | 'landmarks'>('all');
+
+  const eraThemeVariants = ERA_THEME_VARIANTS[timeline.era] || [];
+  const activeThemeVariant =
+    eraThemeVariants.find((v) => v.id === timeline.themeVariant) || eraThemeVariants[0];
 
   const CITY_TYPES: BuildingType[] = ['road', 'residential', 'commercial', 'industrial', 'power_hub', 'transit_hub'];
   const FARM_TRADE_TYPES: BuildingType[] = ['farm', 'milk_shop', 'food_street', 'mall'];
@@ -822,21 +827,21 @@ export const GameHUD: React.FC<GameHUDProps> = ({
           </div>
         )}
 
-        {/* Collapsible Slim Build Bar */}
+        {/* Collapsible Slim Organized Build Dock */}
         <div className="flex flex-col items-center w-full">
           <button
             type="button"
             onClick={onToggleDock}
-            className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-0.5 rounded-t-md bg-slate-950/90 border border-b-0 border-slate-700/80 text-[10px] font-medium text-slate-400 hover:text-white cursor-pointer"
+            className="pointer-events-auto inline-flex items-center gap-1 px-2.5 py-0.5 rounded-t-md bg-slate-950/92 border border-b-0 border-slate-700/80 text-[10px] font-medium text-slate-400 hover:text-white cursor-pointer"
           >
             {dockCollapsed ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             <span>{dockCollapsed ? 'Show Build Bar (H)' : 'Hide (H)'}</span>
           </button>
 
           {!dockCollapsed && (
-            <div className="pointer-events-auto w-full max-w-[1160px] bg-slate-950/92 border border-slate-700/80 rounded-xl px-2.5 py-1.5 sm:px-3 sm:py-2 shadow-2xl flex flex-col gap-1.5">
-              {/* Header row: Category Filter Tabs + Helper Instruction */}
-              <div className="flex items-center justify-between gap-2 pb-1 border-b border-slate-800/80 overflow-x-auto arch-scroll">
+            <div className="pointer-events-auto w-full max-w-[1160px] bg-slate-950/94 border border-slate-700/80 rounded-xl px-2.5 py-2 sm:px-3 shadow-2xl flex flex-col gap-1.5">
+              {/* Row 1: Category Filter Tabs · Quick Hint · Utility & Camera Controls (Zero Scrollbars) */}
+              <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-800/80 overflow-x-auto no-scrollbar">
                 <div className="flex items-center gap-1 shrink-0">
                   {(
                     [
@@ -850,7 +855,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                       key={tab.id}
                       type="button"
                       onClick={() => setBuildTab(tab.id)}
-                      className={`shrink-0 px-2 py-1 sm:py-0.5 rounded text-[10px] font-semibold cursor-pointer transition-colors ${
+                      className={`shrink-0 whitespace-nowrap h-6 px-2 rounded text-[10px] font-semibold cursor-pointer transition-colors ${
                         buildTab === tab.id
                           ? 'bg-amber-500 text-slate-950'
                           : 'bg-slate-900 text-slate-300 hover:text-white border border-slate-800'
@@ -860,17 +865,89 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     </button>
                   ))}
                 </div>
-                <span className="hidden md:inline text-[10px] text-sky-200 truncate max-w-[420px]">
+
+                <span className="hidden xl:inline text-[10px] text-sky-200/90 truncate max-w-[300px]">
                   {toolInstruction}
                 </span>
+
+                <div className="flex items-center gap-1 shrink-0 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={onUndo}
+                    disabled={!canUndo}
+                    title="Undo (Ctrl+Z)"
+                    className="shrink-0 whitespace-nowrap h-6 inline-flex items-center gap-1 px-2 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-700/70 text-slate-200 cursor-pointer disabled:cursor-not-allowed"
+                  >
+                    <Undo2 className="w-3 h-3" />
+                    <span>Undo</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={onRotatePlacement}
+                    title={`Change building direction (R) — Facing ${placementCompass.name} (${placementCompass.deg}°)`}
+                    className="shrink-0 whitespace-nowrap h-6 inline-flex items-center gap-1 px-2 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700/70 text-amber-200 cursor-pointer font-mono-num"
+                  >
+                    <RotateCw className="w-3 h-3 text-amber-400" />
+                    <span>Dir: {placementCompass.short} {placementCompass.deg}°</span>
+                  </button>
+
+                  <div className="flex items-center gap-0.5 bg-slate-900 px-0.5 h-6 rounded border border-slate-800 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onRotateCamera(-1)}
+                      title="Rotate 3D Game World Left (Q / Left Arrow)"
+                      aria-label="Rotate Game View Left"
+                      className="p-0.5 rounded text-sky-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onRotateCamera(1)}
+                      title="Rotate 3D Game World Right (E / Right Arrow)"
+                      aria-label="Rotate Game View Right"
+                      className="p-0.5 rounded text-sky-300 hover:bg-slate-800 hover:text-white cursor-pointer"
+                    >
+                      <RotateCw className="w-3 h-3" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center gap-0.5 bg-slate-900 p-0.5 h-6 rounded border border-slate-800 shrink-0">
+                    {(['isometric', 'street', 'topdown', 'tour'] as CameraPreset[]).map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => onCameraPreset(preset)}
+                        title={preset === 'tour' ? '360° Cinematic Auto-Rotate Tour' : `Camera: ${preset}`}
+                        className={`shrink-0 whitespace-nowrap inline-flex items-center gap-1 px-1.5 h-full rounded text-[10px] font-medium cursor-pointer transition-colors ${
+                          cameraPreset === preset
+                            ? 'bg-sky-500/25 text-sky-200 border border-sky-400/60'
+                            : 'text-slate-400 hover:text-slate-200 border border-transparent'
+                        }`}
+                      >
+                        {preset === 'tour' && <Compass className="w-2.5 h-2.5" />}
+                        <span>
+                          {preset === 'isometric'
+                            ? 'Iso'
+                            : preset === 'topdown'
+                              ? 'Top'
+                              : preset === 'street'
+                                ? 'Street'
+                                : 'Tour'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
 
-              {/* Single Clean Touch-Swipeable Tool & Building Strip */}
-              <div className="flex items-center gap-1 overflow-x-auto arch-scroll pb-0.5">
+              {/* Row 2: Crisp Single-Row Tool & Building Strip */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
                 <button
                   type="button"
                   onClick={() => onSelectTool('select')}
-                  className={`shrink-0 min-h-[32px] inline-flex items-center gap-1 px-2.5 sm:px-2 py-1 rounded text-[11px] font-medium border cursor-pointer ${
+                  className={`shrink-0 whitespace-nowrap h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md text-[11px] font-medium border cursor-pointer transition-colors ${
                     toolMode === 'select'
                       ? 'bg-sky-500/20 border-sky-400 text-sky-200'
                       : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
@@ -884,7 +961,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   type="button"
                   onClick={() => onSelectTool('route')}
                   title="Find shortest path between 2 tiles"
-                  className={`shrink-0 min-h-[32px] inline-flex items-center gap-1 px-2.5 sm:px-2 py-1 rounded text-[11px] font-medium border cursor-pointer ${
+                  className={`shrink-0 whitespace-nowrap h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md text-[11px] font-medium border cursor-pointer transition-colors ${
                     toolMode === 'route'
                       ? 'bg-sky-500/20 border-sky-400 text-sky-200'
                       : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
@@ -894,7 +971,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   <span>Path</span>
                 </button>
 
-                <div className="h-4 w-px bg-slate-800 mx-0.5 shrink-0" />
+                <div className="h-5 w-px bg-slate-800 shrink-0" />
 
                 {visibleBuildings.map((spec) => {
                   const active = toolMode === spec.type;
@@ -911,7 +988,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                           ? `${disp.label} (${spec.cost} cr) — ${disp.description}`
                           : `Unlocks at Game Level ${spec.unlockLevel} — Complete Goals to level up!`
                       }
-                      className={`shrink-0 min-h-[32px] inline-flex items-center gap-1 px-2.5 sm:px-2 py-1 rounded text-[11px] font-medium border cursor-pointer ${
+                      className={`shrink-0 whitespace-nowrap h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md text-[11px] font-medium border cursor-pointer transition-colors ${
                         !unlocked
                           ? 'bg-slate-950/90 border-slate-800/80 text-slate-500 opacity-70 hover:border-amber-500/40'
                           : active
@@ -937,13 +1014,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   );
                 })}
 
-                <div className="h-4 w-px bg-slate-800 mx-0.5 shrink-0" />
+                <div className="h-5 w-px bg-slate-800 shrink-0" />
 
                 <button
                   type="button"
                   onClick={() => onSelectTool('demolish')}
                   title="Clear structure on tile"
-                  className={`shrink-0 min-h-[32px] inline-flex items-center gap-1 px-2.5 sm:px-2 py-1 rounded text-[11px] font-medium border cursor-pointer ${
+                  className={`shrink-0 whitespace-nowrap h-8 inline-flex items-center gap-1.5 px-2.5 rounded-md text-[11px] font-medium border cursor-pointer transition-colors ${
                     toolMode === 'demolish'
                       ? 'bg-rose-500/25 border-rose-400 text-rose-200'
                       : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
@@ -954,133 +1031,88 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                 </button>
               </div>
 
-              {/* Compact Single-Row Swipeable Environment, Theme & Camera Controls Strip */}
-              <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-800/80 text-[10px] text-slate-300 overflow-x-auto arch-scroll">
-                <div className="flex items-center gap-1.5">
-                  <div className="flex items-center gap-0.5 bg-slate-900 p-0.5 rounded border border-slate-800">
+              {/* Row 3: Clean Balanced Lighting, Theme Selector & Living City Layer Toggles */}
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80 text-[10px] text-slate-300 overflow-x-auto no-scrollbar">
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-0.5 bg-slate-900 p-0.5 h-6 rounded border border-slate-800 shrink-0">
                     <button
                       type="button"
                       onClick={() => onChangeLightingMode('day')}
                       title="Bright Sunny Light Mode"
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer ${
+                      className={`shrink-0 whitespace-nowrap h-full inline-flex items-center gap-1 px-2 rounded cursor-pointer transition-colors ${
                         lightingMode === 'day'
                           ? 'bg-amber-400 text-slate-950 font-semibold'
                           : 'text-slate-300 hover:text-white'
                       }`}
                     >
-                      <Sun className="w-2.5 h-2.5" />
+                      <Sun className="w-3 h-3" />
                       <span>Day</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onChangeLightingMode('sunset')}
                       title="Warm Golden Dusk"
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer ${
+                      className={`shrink-0 whitespace-nowrap h-full inline-flex items-center gap-1 px-2 rounded cursor-pointer transition-colors ${
                         lightingMode === 'sunset'
                           ? 'bg-orange-400 text-slate-950 font-semibold'
                           : 'text-slate-300 hover:text-white'
                       }`}
                     >
-                      <Sunset className="w-2.5 h-2.5" />
+                      <Sunset className="w-3 h-3" />
                       <span>Dusk</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => onChangeLightingMode('night')}
                       title="Illuminated Night Sky"
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer ${
+                      className={`shrink-0 whitespace-nowrap h-full inline-flex items-center gap-1 px-2 rounded cursor-pointer transition-colors ${
                         lightingMode === 'night'
                           ? 'bg-indigo-500 text-white font-semibold'
                           : 'text-slate-300 hover:text-white'
                       }`}
                     >
-                      <Moon className="w-2.5 h-2.5" />
+                      <Moon className="w-3 h-3" />
                       <span>Night</span>
                     </button>
                   </div>
 
-                  <div className="flex items-center gap-1 overflow-x-auto">
-                    {(ERA_THEME_VARIANTS[timeline.era] || []).map((variant, idx) => {
-                      const active = timeline.themeVariant
-                        ? timeline.themeVariant === variant.id
-                        : idx === 0;
-                      return (
-                        <button
-                          key={variant.id}
-                          type="button"
-                          onClick={() => onChangeThemeVariant(variant.id)}
-                          className={`shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer ${
-                            active
-                              ? 'bg-slate-800 border-amber-400/80 text-white'
-                              : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          <span
-                            className="w-1.5 h-1.5 rounded-full"
-                            style={{ backgroundColor: variant.swatchHex }}
-                          />
-                          <span>{variant.name}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <div className="relative">
+                  {activeThemeVariant && (
                     <button
                       type="button"
-                      onClick={() => setWeatherMenuOpen((o) => !o)}
-                      title="Select Weather (Clear, Rain, Thunderstorm, Snow, Aurora, Meteor Shower) — View Buffs & Hazards"
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer ${
-                        weatherMode === 'thunderstorm'
-                          ? 'bg-indigo-500/25 border-sky-400 text-sky-200'
-                          : weatherMode === 'meteor_shower'
-                            ? 'bg-amber-500/25 border-amber-400 text-amber-200'
-                            : weatherMode !== 'clear'
-                              ? 'bg-sky-500/20 border-sky-400 text-sky-200'
-                              : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                      onClick={() => {
+                        setWeatherMenuOpen(false);
+                        setThemeMenuOpen((o) => !o);
+                      }}
+                      title="Choose Era Color Theme"
+                      className={`shrink-0 whitespace-nowrap h-6 inline-flex items-center gap-1.5 px-2.5 rounded border cursor-pointer transition-colors ${
+                        themeMenuOpen
+                          ? 'bg-slate-800 border-amber-400 text-white'
+                          : 'bg-slate-900 border-slate-700/80 text-slate-200 hover:border-amber-400/70'
                       }`}
                     >
-                      {weatherMode === 'rain' ? (
-                        <CloudRain className="w-3 h-3 text-sky-300" />
-                      ) : weatherMode === 'thunderstorm' ? (
-                        <CloudLightning className="w-3 h-3 text-sky-300" />
-                      ) : weatherMode === 'snow' ? (
-                        <CloudSnow className="w-3 h-3 text-slate-100" />
-                      ) : weatherMode === 'aurora' ? (
-                        <Sparkles className="w-3 h-3 text-teal-300" />
-                      ) : weatherMode === 'meteor_shower' ? (
-                        <Flame className="w-3 h-3 text-amber-300" />
-                      ) : (
-                        <Sun className="w-3 h-3 text-amber-300" />
-                      )}
-                      <span>{WEATHER_PROFILES[weatherMode].shortLabel}</span>
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: activeThemeVariant.swatchHex }}
+                      />
+                      <span className="font-medium">{activeThemeVariant.name}</span>
+                      <ChevronUp
+                        className={`w-3 h-3 text-slate-400 transition-transform ${
+                          themeMenuOpen ? 'rotate-180' : ''
+                        }`}
+                      />
                     </button>
-                  </div>
+                  )}
+                </div>
 
-                  <button
-                    type="button"
-                    onClick={onToggleAtmosphericFog}
-                    title="Toggle Atmospheric Fog (Rain, Thunderstorm, Snow, Aurora & Meteor Shower)"
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer ${
-                      atmosphericFog
-                        ? 'bg-sky-500/15 border-sky-400/70 text-sky-200'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    <CloudFog className="w-3 h-3" />
-                    <span>Fog</span>
-                  </button>
-
+                <div className="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
                     onClick={onToggleSynergyOverlay}
                     title="Toggle 3D Tile Adjacency Synergy Heatmap"
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap h-6 inline-flex items-center gap-1 px-2 rounded border cursor-pointer transition-colors ${
                       showSynergyOverlay
                         ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
                     }`}
                   >
                     <Layers className="w-3 h-3" />
@@ -1091,10 +1123,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     type="button"
                     onClick={onToggleRoadAgents}
                     title="Toggle Animated Road Vehicles & Walking Citizens ON / OFF"
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap h-6 inline-flex items-center gap-1 px-2 rounded border cursor-pointer transition-colors ${
                       showRoadAgents
                         ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
                     }`}
                   >
                     <Car className="w-3 h-3" />
@@ -1105,10 +1137,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     type="button"
                     onClick={onToggleFlyingCars}
                     title="Toggle Aerial Flying Cars ON / OFF"
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap h-6 inline-flex items-center gap-1 px-2 rounded border cursor-pointer transition-colors ${
                       showFlyingCars
                         ? 'bg-sky-500/20 border-sky-400 text-sky-200'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
                     }`}
                   >
                     <Plane className="w-3 h-3" />
@@ -1119,89 +1151,63 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                     type="button"
                     onClick={onToggleTrains}
                     title="Toggle Steam / Maglev Perimeter Train ON / OFF"
-                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border cursor-pointer ${
+                    className={`shrink-0 whitespace-nowrap h-6 inline-flex items-center gap-1 px-2 rounded border cursor-pointer transition-colors ${
                       showTrains
                         ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
                     }`}
                   >
                     <TrainFront className="w-3 h-3" />
                     <span>Trains</span>
                   </button>
-
-                  <span className="text-slate-700">|</span>
-
-                  <button
-                    type="button"
-                    onClick={onUndo}
-                    disabled={!canUndo}
-                    title="Undo (Ctrl+Z)"
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 disabled:opacity-40 border border-slate-700/70 text-slate-200 cursor-pointer disabled:cursor-not-allowed"
-                  >
-                    <Undo2 className="w-3 h-3" />
-                    <span>Undo</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onRotatePlacement}
-                    title={`Change building direction (R) — Facing ${placementCompass.name} (${placementCompass.deg}°)`}
-                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700/70 text-amber-200 cursor-pointer font-mono-num"
-                  >
-                    <RotateCw className="w-3 h-3 text-amber-400" />
-                    <span>Dir: {placementCompass.short} {placementCompass.deg}°</span>
-                  </button>
-
-                  <div className="flex items-center gap-0.5 bg-slate-900 p-0.5 rounded border border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => onRotateCamera(-1)}
-                      title="Rotate 3D Game World Left (Q / Left Arrow)"
-                      aria-label="Rotate Game View Left"
-                      className="p-0.5 rounded text-sky-300 hover:bg-slate-800 hover:text-white cursor-pointer"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onRotateCamera(1)}
-                      title="Rotate 3D Game World Right (E / Right Arrow)"
-                      aria-label="Rotate Game View Right"
-                      className="p-0.5 rounded text-sky-300 hover:bg-slate-800 hover:text-white cursor-pointer"
-                    >
-                      <RotateCw className="w-3 h-3" />
-                    </button>
-                  </div>
-
-                  {(['isometric', 'street', 'topdown', 'tour'] as CameraPreset[]).map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => onCameraPreset(preset)}
-                      title={preset === 'tour' ? '360° Cinematic Auto-Rotate Tour' : `Camera: ${preset}`}
-                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded capitalize border cursor-pointer ${
-                        cameraPreset === preset
-                          ? 'bg-sky-500/20 border-sky-400 text-sky-200'
-                          : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      {preset === 'tour' && <Compass className="w-2.5 h-2.5" />}
-                      <span>
-                        {preset === 'isometric'
-                          ? 'Iso'
-                          : preset === 'topdown'
-                            ? 'Top'
-                            : preset === 'street'
-                              ? 'Street'
-                              : 'Tour'}
-                      </span>
-                    </button>
-                  ))}
                 </div>
               </div>
             </div>
           )}
         </div>
       </div>
+
+      {themeMenuOpen && (
+        <div className="pointer-events-auto fixed bottom-36 left-1/2 -translate-x-1/2 sm:left-6 sm:translate-x-0 z-50 w-[min(260px,90vw)] bg-[#0c1220] border border-slate-700 rounded-xl shadow-2xl p-2 space-y-1">
+          <div className="flex items-center justify-between px-1.5 pb-1 border-b border-slate-800">
+            <span className="text-[11px] font-semibold text-white">Era Color Theme</span>
+            <button
+              type="button"
+              onClick={() => setThemeMenuOpen(false)}
+              className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+          {eraThemeVariants.map((variant) => {
+            const active = activeThemeVariant?.id === variant.id;
+            return (
+              <button
+                key={variant.id}
+                type="button"
+                onClick={() => {
+                  onChangeThemeVariant(variant.id);
+                  setThemeMenuOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-amber-500/20 border-amber-400 text-white'
+                    : 'bg-slate-900/80 border-slate-800 text-slate-200 hover:border-slate-600'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: variant.swatchHex }}
+                  />
+                  <span>{variant.name}</span>
+                </span>
+                {active && <span className="text-[10px] text-amber-300 font-semibold">Active</span>}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {weatherMenuOpen && (
         <div className="pointer-events-auto fixed top-28 left-1/2 -translate-x-1/2 sm:left-3 sm:translate-x-0 z-50 w-[min(360px,92vw)] max-h-[65vh] overflow-y-auto arch-scroll bg-[#0c1220] border border-slate-700 rounded-xl shadow-2xl p-2.5 space-y-1.5">
