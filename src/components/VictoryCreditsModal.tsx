@@ -141,6 +141,9 @@ export const VictoryCreditsModal: React.FC<VictoryCreditsModalProps> = ({
             <div className="text-[11px] text-slate-400">
               ArchiVerse: Build · Explore · Predict
             </div>
+            <div className="pt-2 border-t border-slate-800/80 text-[10px] tracking-[0.18em] uppercase text-amber-200/90 font-semibold">
+              © Owner: EMAN FATIMA · All Rights Reserved
+            </div>
           </div>
 
           {/* Actions */}

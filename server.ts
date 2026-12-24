@@ -221,6 +221,11 @@ Provide practical placement coordinates inside the 16x16 grid (0..15) if relevan
     }
   });
 
+  // Redirect legacy /ArchiVerse/ subpath bookmarks to root app URL
+  app.get(['/ArchiVerse', '/ArchiVerse/*'], (_req, res) => {
+    res.redirect(302, '/');
+  });
+
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {
@@ -242,6 +247,9 @@ Provide practical placement coordinates inside the 16x16 grid (0..15) if relevan
           if (filePath.includes(`${path.sep}assets${path.sep}`)) {
             res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           } else if (filePath.endsWith('sw.js') || filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (filePath.endsWith('manifest.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json');
             res.setHeader('Cache-Control', 'no-cache');
           }
         },

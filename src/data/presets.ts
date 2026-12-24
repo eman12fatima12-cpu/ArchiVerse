@@ -466,25 +466,25 @@ export const ERA_THEME_VARIANTS: Record<WorldEra, EraThemeVariant[]> = {
   prime_classical: [
     {
       id: 'old_azure',
-      name: 'Natural Daylight',
+      name: 'Marble Ivory',
       era: 'prime_classical',
-      swatchHex: '#4f86b8',
+      swatchHex: '#3b82c4',
       overrides: {
         skyTop: '#2f6ea6',
         skyHorizon: '#dbe9f4',
         fogColor: '#d3e3f0',
-        fogDensity: 0.0044,
-        sunColor: '#fff5de',
+        fogDensity: 0.0042,
+        sunColor: '#fff7e6',
         sunIntensity: 2.35,
-        hemiSky: '#d4e8f7',
-        hemiGround: '#4c573c',
-        terrainColor: '#4f6b40',
-        terrainAccent: '#566953',
-        waterColor: '#175a7d',
-        accentHex: '#d97706',
-        buildingStone: '#dcd0bb',
-        buildingTrim: '#9e7d47',
-        buildingRoof: '#8f4735',
+        hemiSky: '#dfeffc',
+        hemiGround: '#6f7c60',
+        terrainColor: '#567848',
+        terrainAccent: '#617a5e',
+        waterColor: '#1a6891',
+        accentHex: '#2563eb',
+        buildingStone: '#f5f2eb',
+        buildingTrim: '#e0b254',
+        buildingRoof: '#2868a8',
         isNight: false,
       },
     },
@@ -492,47 +492,71 @@ export const ERA_THEME_VARIANTS: Record<WorldEra, EraThemeVariant[]> = {
       id: 'old_oasis',
       name: 'Desert Giza',
       era: 'prime_classical',
-      swatchHex: '#d4a359',
+      swatchHex: '#e0a83e',
       overrides: {
-        skyTop: '#2c6b9e',
-        skyHorizon: '#efe1c4',
-        fogColor: '#e6d6b5',
-        fogDensity: 0.0046,
-        sunColor: '#ffefc9',
-        sunIntensity: 2.45,
-        hemiSky: '#f5ebd6',
-        hemiGround: '#8c6b42',
-        terrainColor: '#b39562',
-        terrainAccent: '#997c52',
-        waterColor: '#166875',
-        accentHex: '#c25e28',
-        buildingStone: '#e0cba4',
-        buildingTrim: '#9c7238',
-        buildingRoof: '#9e4c30',
+        skyTop: '#2f72a8',
+        skyHorizon: '#f5e6c8',
+        fogColor: '#eddab6',
+        fogDensity: 0.0044,
+        sunColor: '#fff2cf',
+        sunIntensity: 2.4,
+        hemiSky: '#fff1d6',
+        hemiGround: '#a88454',
+        terrainColor: '#c4a46c',
+        terrainAccent: '#aa8b5a',
+        waterColor: '#1b7685',
+        accentHex: '#d97706',
+        buildingStone: '#f7dfae',
+        buildingTrim: '#edb33e',
+        buildingRoof: '#d1652c',
         isNight: false,
       },
     },
     {
       id: 'old_harvest',
-      name: 'Royal Autumn',
+      name: 'Royal Crimson',
       era: 'prime_classical',
-      swatchHex: '#b85c4f',
+      swatchHex: '#b32e3c',
       overrides: {
-        skyTop: '#325b8f',
-        skyHorizon: '#ebd7cc',
-        fogColor: '#e3cec3',
-        fogDensity: 0.0046,
-        sunColor: '#ffe7c4',
+        skyTop: '#365e91',
+        skyHorizon: '#f0dbd0',
+        fogColor: '#e8d2c6',
+        fogDensity: 0.0044,
+        sunColor: '#ffecd0',
         sunIntensity: 2.3,
-        hemiSky: '#f2e4dc',
-        hemiGround: '#4f5c3e',
-        terrainColor: '#566b41',
-        terrainAccent: '#61664d',
-        waterColor: '#1b586e',
-        accentHex: '#b45309',
-        buildingStone: '#ded2c3',
-        buildingTrim: '#9c7542',
-        buildingRoof: '#7d2f2b',
+        hemiSky: '#f7e9e1',
+        hemiGround: '#6e7558',
+        terrainColor: '#5e7548',
+        terrainAccent: '#6e735a',
+        waterColor: '#1d627a',
+        accentHex: '#b32e3c',
+        buildingStone: '#f7ece0',
+        buildingTrim: '#d99d4a',
+        buildingRoof: '#b32e3c',
+        isNight: false,
+      },
+    },
+    {
+      id: 'old_jade',
+      name: 'Jade Palace',
+      era: 'prime_classical',
+      swatchHex: '#1a806d',
+      overrides: {
+        skyTop: '#266b7d',
+        skyHorizon: '#d9ede8',
+        fogColor: '#cde6e0',
+        fogDensity: 0.0042,
+        sunColor: '#fffdf2',
+        sunIntensity: 2.35,
+        hemiSky: '#e0f2ed',
+        hemiGround: '#597566',
+        terrainColor: '#4e785e',
+        terrainAccent: '#58786d',
+        waterColor: '#166f7a',
+        accentHex: '#1a806d',
+        buildingStone: '#eef5ee',
+        buildingTrim: '#e0b857',
+        buildingRoof: '#1a806d',
         isNight: false,
       },
     },
@@ -542,23 +566,23 @@ export const ERA_THEME_VARIANTS: Record<WorldEra, EraThemeVariant[]> = {
       era: 'prime_classical',
       swatchHex: '#6366f1',
       overrides: {
-        skyTop: '#0d1a38',
-        skyHorizon: '#233b69',
-        fogColor: '#1b3057',
+        skyTop: '#13244a',
+        skyHorizon: '#2f4b80',
+        fogColor: '#253d6b',
         fogDensity: 0.0046,
-        sunColor: '#c7dbff',
-        sunIntensity: 0.85,
-        hemiSky: '#5d7ab3',
-        hemiGround: '#242e23',
-        terrainColor: '#253823',
-        terrainAccent: '#28363d',
-        waterColor: '#0e2d4a',
-        accentHex: '#f59e0b',
-        buildingStone: '#b0a390',
-        buildingTrim: '#9e753d',
-        buildingGlass: '#f59e0b',
-        buildingEmissive: '#d97706',
-        buildingRoof: '#6e3429',
+        sunColor: '#d9e7ff',
+        sunIntensity: 1.05,
+        hemiSky: '#7d9bd1',
+        hemiGround: '#404a42',
+        terrainColor: '#2e4530',
+        terrainAccent: '#34444f',
+        waterColor: '#12385c',
+        accentHex: '#f5be51',
+        buildingStone: '#d4c8b4',
+        buildingTrim: '#f5be51',
+        buildingGlass: '#f5b042',
+        buildingEmissive: '#f59e0b',
+        buildingRoof: '#4b3d85',
         isNight: true,
       },
     },
@@ -566,7 +590,7 @@ export const ERA_THEME_VARIANTS: Record<WorldEra, EraThemeVariant[]> = {
   neo_cyber: [
     {
       id: 'new_utopia',
-      name: 'Pearl Coastal',
+      name: 'Pearl Sky',
       era: 'neo_cyber',
       swatchHex: '#38bdf8',
       overrides: {
@@ -576,25 +600,25 @@ export const ERA_THEME_VARIANTS: Record<WorldEra, EraThemeVariant[]> = {
         fogDensity: 0.0042,
         sunColor: '#ffffff',
         sunIntensity: 2.4,
-        hemiSky: '#dae9f5',
-        hemiGround: '#3f505c',
-        terrainColor: '#496654',
-        terrainAccent: '#53686f',
-        waterColor: '#12537a',
+        hemiSky: '#e4f0fa',
+        hemiGround: '#586c7a',
+        terrainColor: '#4f705c',
+        terrainAccent: '#5d757d',
+        waterColor: '#15608c',
         accentHex: '#0284c7',
         portalColorA: '#0284c7',
         portalColorB: '#7c3aed',
-        buildingStone: '#d9e0e8',
-        buildingTrim: '#526070',
-        buildingGlass: '#528eb5',
+        buildingStone: '#f1f5f9',
+        buildingTrim: '#94a3b8',
+        buildingGlass: '#38bdf8',
         buildingEmissive: '#0284c7',
-        buildingRoof: '#3b4859',
+        buildingRoof: '#0284c7',
         isNight: false,
       },
     },
     {
       id: 'new_emerald',
-      name: 'Nordic Green',
+      name: 'Emerald Eco',
       era: 'neo_cyber',
       swatchHex: '#10b981',
       overrides: {
@@ -604,75 +628,75 @@ export const ERA_THEME_VARIANTS: Record<WorldEra, EraThemeVariant[]> = {
         fogDensity: 0.0042,
         sunColor: '#fffdf2',
         sunIntensity: 2.35,
-        hemiSky: '#d5ede9',
-        hemiGround: '#385445',
-        terrainColor: '#456b50',
-        terrainAccent: '#4f695b',
-        waterColor: '#136073',
+        hemiSky: '#dcf2ee',
+        hemiGround: '#4e6e5e',
+        terrainColor: '#4a7558',
+        terrainAccent: '#567565',
+        waterColor: '#156d82',
         accentHex: '#059669',
         portalColorA: '#059669',
         portalColorB: '#0284c7',
-        buildingStone: '#dce5e0',
-        buildingTrim: '#475569',
-        buildingGlass: '#4c9488',
+        buildingStone: '#e8f6f0',
+        buildingTrim: '#64748b',
+        buildingGlass: '#2dd4bf',
         buildingEmissive: '#059669',
-        buildingRoof: '#334155',
+        buildingRoof: '#0f766e',
         isNight: false,
       },
     },
     {
       id: 'new_dawn',
-      name: 'Steel Skyline',
+      name: 'Rose Gold',
       era: 'neo_cyber',
-      swatchHex: '#64748b',
+      swatchHex: '#a83868',
       overrides: {
-        skyTop: '#2d4c7a',
-        skyHorizon: '#dfe4ee',
-        fogColor: '#d5dce8',
-        fogDensity: 0.0044,
-        sunColor: '#fff5eb',
-        sunIntensity: 2.3,
-        hemiSky: '#e2e8f0',
-        hemiGround: '#434b5c',
-        terrainColor: '#4e6357',
-        terrainAccent: '#58646e',
-        waterColor: '#19496e',
-        accentHex: '#6366f1',
-        portalColorA: '#6366f1',
-        portalColorB: '#0ea5e9',
-        buildingStone: '#d5dbe3',
-        buildingTrim: '#475569',
-        buildingGlass: '#567ea8',
-        buildingEmissive: '#4f46e5',
-        buildingRoof: '#2c3545',
+        skyTop: '#3a4e7d',
+        skyHorizon: '#f2dfe6',
+        fogColor: '#e8d5dc',
+        fogDensity: 0.0042,
+        sunColor: '#fff2e8',
+        sunIntensity: 2.35,
+        hemiSky: '#f5e8ed',
+        hemiGround: '#695c66',
+        terrainColor: '#586e5d',
+        terrainAccent: '#696875',
+        waterColor: '#1d5278',
+        accentHex: '#a83868',
+        portalColorA: '#ec4899',
+        portalColorB: '#f59e0b',
+        buildingStone: '#f7edf1',
+        buildingTrim: '#d4a373',
+        buildingGlass: '#f09d75',
+        buildingEmissive: '#db2777',
+        buildingRoof: '#a83868',
         isNight: false,
       },
     },
     {
       id: 'new_neon',
-      name: 'Midnight Metro',
+      name: 'Midnight Cyber',
       era: 'neo_cyber',
       swatchHex: '#818cf8',
       overrides: {
-        skyTop: '#0b1938',
-        skyHorizon: '#213c70',
-        fogColor: '#1a315e',
+        skyTop: '#10224a',
+        skyHorizon: '#2a4780',
+        fogColor: '#213a6e',
         fogDensity: 0.0044,
-        sunColor: '#b8d4ff',
-        sunIntensity: 0.88,
-        hemiSky: '#5878b5',
-        hemiGround: '#1a2836',
-        terrainColor: '#21362c',
-        terrainAccent: '#233147',
-        waterColor: '#0c2c4d',
+        sunColor: '#d0e2ff',
+        sunIntensity: 1.08,
+        hemiSky: '#7596d4',
+        hemiGround: '#2f4254',
+        terrainColor: '#294036',
+        terrainAccent: '#2e3e59',
+        waterColor: '#10365e',
         accentHex: '#38bdf8',
         portalColorA: '#38bdf8',
         portalColorB: '#a855f7',
-        buildingStone: '#2c3c52',
-        buildingTrim: '#64748b',
-        buildingGlass: '#26466d',
+        buildingStone: '#4b6487',
+        buildingTrim: '#94a3b8',
+        buildingGlass: '#38bdf8',
         buildingEmissive: '#38bdf8',
-        buildingRoof: '#1b2638',
+        buildingRoof: '#5643a3',
         isNight: true,
       },
     },
@@ -750,51 +774,52 @@ export function resolveEraTheme(
       merged.isNight = false;
     }
   } else if (lightingMode === 'sunset') {
-    merged.skyTop = '#223656';
-    merged.skyHorizon = '#e5a475';
-    merged.fogColor = '#dba27a';
-    merged.fogDensity = 0.0052;
-    merged.sunColor = '#ffc48a';
-    merged.sunIntensity = 1.95;
-    merged.hemiSky = '#e6b89c';
-    merged.terrainColor = era === 'solar_frontier' ? '#8c6943' : '#455939';
-    merged.terrainAccent = '#4d524c';
-    merged.waterColor = '#1b4761';
+    merged.skyTop = '#2a4169';
+    merged.skyHorizon = '#f2b88a';
+    merged.fogColor = '#e6b187';
+    merged.fogDensity = 0.0048;
+    merged.sunColor = '#ffd4a3';
+    merged.sunIntensity = 2.05;
+    merged.hemiSky = '#ffe0c2';
+    merged.hemiGround = '#8a6f56';
+    merged.terrainColor = era === 'solar_frontier' ? '#a67f54' : '#587049';
+    merged.terrainAccent = '#636860';
+    merged.waterColor = '#1f5473';
     merged.isNight = false;
   } else if (lightingMode === 'night') {
     if (era === 'neo_cyber') {
-      merged.skyTop = '#0b1938';
-      merged.skyHorizon = '#213c70';
-      merged.fogColor = '#1a315e';
+      merged.skyTop = '#10224a';
+      merged.skyHorizon = '#2a4780';
+      merged.fogColor = '#213a6e';
       merged.fogDensity = 0.0044;
-      merged.sunColor = '#b8d4ff';
-      merged.sunIntensity = 0.88;
-      merged.hemiSky = '#5878b5';
-      merged.hemiGround = '#1a2836';
-      merged.terrainColor = '#21362c';
-      merged.terrainAccent = '#233147';
-      merged.waterColor = '#0c2c4d';
+      merged.sunColor = '#d0e2ff';
+      merged.sunIntensity = 1.08;
+      merged.hemiSky = '#7596d4';
+      merged.hemiGround = '#2f4254';
+      merged.terrainColor = '#294036';
+      merged.terrainAccent = '#2e3e59';
+      merged.waterColor = '#10365e';
       merged.accentHex = '#38bdf8';
       merged.portalColorA = '#38bdf8';
       merged.portalColorB = '#a855f7';
-      merged.buildingStone = '#2c3c52';
-      merged.buildingTrim = '#64748b';
-      merged.buildingGlass = '#26466d';
+      merged.buildingStone = '#4b6487';
+      merged.buildingTrim = '#94a3b8';
+      merged.buildingGlass = '#38bdf8';
       merged.buildingEmissive = '#38bdf8';
-      merged.buildingRoof = '#1b2638';
+      merged.buildingRoof = '#5643a3';
       merged.isNight = true;
     } else {
-      merged.skyTop = '#0c1a38';
-      merged.skyHorizon = '#223a68';
-      merged.fogColor = '#1a2f56';
+      merged.skyTop = '#13244a';
+      merged.skyHorizon = '#2f4b80';
+      merged.fogColor = '#253d6b';
       merged.fogDensity = 0.0046;
-      merged.sunColor = '#bfd6ff';
-      merged.sunIntensity = 0.85;
-      merged.hemiSky = '#546fa6';
-      merged.hemiGround = '#1b261e';
-      merged.terrainColor = '#243624';
-      merged.terrainAccent = '#26323d';
-      merged.waterColor = '#0c2945';
+      merged.sunColor = '#d9e7ff';
+      merged.sunIntensity = 1.05;
+      merged.hemiSky = '#7d9bd1';
+      merged.hemiGround = '#3d4740';
+      merged.terrainColor = '#2e4530';
+      merged.terrainAccent = '#34444f';
+      merged.waterColor = '#12385c';
       merged.isNight = true;
     }
   }

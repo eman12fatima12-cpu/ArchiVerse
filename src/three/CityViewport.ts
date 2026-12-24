@@ -294,6 +294,7 @@ export class CityViewportController {
   private isConstrainedDevice = false;
   private slowFrameCount = 0;
   private minDprApplied = false;
+  private shadowUpdateAccum = 0;
   private pageHidden = typeof document !== 'undefined' ? document.hidden : false;
 
   private raycaster = new THREE.Raycaster();
@@ -378,12 +379,18 @@ export class CityViewportController {
     this.renderer.toneMappingExposure = 1.08;
     const targetDpr = this.isSoftwareGl
       ? 1
-      : Math.min(window.devicePixelRatio || 1, this.isConstrainedDevice ? 1.25 : 1.75);
+      : this.isConstrainedDevice
+        ? 1
+        : Math.min(window.devicePixelRatio || 1, 1.75);
     this.renderer.setPixelRatio(targetDpr);
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
+    this.renderer.shadowMap.autoUpdate = !this.isConstrainedDevice;
     this.renderer.shadowMap.type = this.isConstrainedDevice
       ? THREE.PCFShadowMap
       : THREE.PCFSoftShadowMap;
+    if (this.isConstrainedDevice && !this.isSoftwareGl) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
     this.renderer.domElement.style.touchAction = 'none';
 
@@ -457,7 +464,7 @@ export class CityViewportController {
     this.sunLight = new THREE.DirectionalLight(0xffe0a8, 2.35);
     this.sunLight.position.set(28, 38, 22);
     this.sunLight.castShadow = !this.isSoftwareGl;
-    const shadowRes = this.isConstrainedDevice ? 1024 : 2048;
+    const shadowRes = this.isConstrainedDevice ? 512 : 2048;
     this.sunLight.shadow.mapSize.set(shadowRes, shadowRes);
     this.sunLight.shadow.camera.near = 5;
     this.sunLight.shadow.camera.far = 110;
@@ -473,8 +480,9 @@ export class CityViewportController {
     this.rimLight.position.set(-24, 16, -26);
     this.scene.add(this.rimLight);
 
-    // Fixed non-shadow PointLight pool for street lamps at night (zero shader recompile on toggle)
-    for (let i = 0; i < 8; i += 1) {
+    // Fixed non-shadow PointLight pool for street lamps at night (smaller pool on phones for smooth FPS)
+    const maxStreetLights = this.isConstrainedDevice ? 3 : 8;
+    for (let i = 0; i < maxStreetLights; i += 1) {
       const pLight = new THREE.PointLight(0xfde68a, 0, 8.5, 1.4);
       pLight.castShadow = false;
       this.scene.add(pLight);
@@ -483,14 +491,21 @@ export class CityViewportController {
 
     // Continuous Realistic Terrain: Ocean, Coastal Harbor Seawall, Beach, Natural Grass Island, Sculpted Mountain Ridges & Conifer Forest
     const waterGeo = new THREE.PlaneGeometry(380, 380);
-    const waterMat = new THREE.MeshPhysicalMaterial({
-      color: 0x175a7d,
-      map: this.textures.waterRipple,
-      roughness: 0.14,
-      metalness: 0.12,
-      clearcoat: 0.9,
-      clearcoatRoughness: 0.12,
-    });
+    const waterMat = this.isConstrainedDevice
+      ? new THREE.MeshStandardMaterial({
+          color: 0x175a7d,
+          map: this.textures.waterRipple,
+          roughness: 0.16,
+          metalness: 0.18,
+        })
+      : new THREE.MeshPhysicalMaterial({
+          color: 0x175a7d,
+          map: this.textures.waterRipple,
+          roughness: 0.14,
+          metalness: 0.12,
+          clearcoat: 0.9,
+          clearcoatRoughness: 0.12,
+        });
     this.waterMesh = new THREE.Mesh(waterGeo, waterMat);
     this.waterMesh.rotation.x = -Math.PI / 2;
     this.waterMesh.position.y = -0.82;
@@ -800,7 +815,7 @@ export class CityViewportController {
     this.scene.add(this.moonGroup);
 
     // Lightweight GPU Atmospheric Weather Particles (Soft Snowflakes / Mist / Aurora Fireflies / Stardust)
-    this.weatherCount = this.isConstrainedDevice ? 300 : 600;
+    this.weatherCount = this.isConstrainedDevice ? 160 : 600;
     this.weatherPositions = new Float32Array(this.weatherCount * 3);
     this.weatherSeeds = new Float32Array(this.weatherCount);
     for (let i = 0; i < this.weatherCount; i += 1) {
@@ -826,7 +841,7 @@ export class CityViewportController {
     this.scene.add(this.weatherPoints);
 
     // Secondary Foreground Crystalline Snowflakes (6-point depth parallax layer)
-    this.snowLargeCount = this.isConstrainedDevice ? 120 : 260;
+    this.snowLargeCount = this.isConstrainedDevice ? 60 : 260;
     this.snowLargePositions = new Float32Array(this.snowLargeCount * 3);
     this.snowLargeSeeds = new Float32Array(this.snowLargeCount * 4);
     for (let i = 0; i < this.snowLargeCount; i += 1) {
@@ -856,7 +871,7 @@ export class CityViewportController {
     this.scene.add(this.snowLargePoints);
 
     // 3D Slanted Falling Rain Droplet Streaks (Rain & Thunderstorm)
-    this.rainCount = this.isConstrainedDevice ? 300 : 620;
+    this.rainCount = this.isConstrainedDevice ? 170 : 620;
     this.rainPositions = new Float32Array(this.rainCount * 2 * 3);
     this.rainState = new Float32Array(this.rainCount * 4);
     for (let i = 0; i < this.rainCount; i += 1) {
@@ -880,7 +895,7 @@ export class CityViewportController {
     this.scene.add(this.rainStreaks);
 
     // Glistening Teardrop Rain Droplet Sprites (visible at every angle/DPR)
-    this.rainDropletCount = this.isConstrainedDevice ? 140 : 280;
+    this.rainDropletCount = this.isConstrainedDevice ? 75 : 280;
     this.rainDropletPositions = new Float32Array(this.rainDropletCount * 3);
     this.rainDropletSpeeds = new Float32Array(this.rainDropletCount);
     for (let i = 0; i < this.rainDropletCount; i += 1) {
@@ -906,7 +921,7 @@ export class CityViewportController {
     this.scene.add(this.rainDropletPoints);
 
     // Ground & Rooftop Raindrop Splash Ripples
-    this.rainSplashCount = this.isConstrainedDevice ? 100 : 200;
+    this.rainSplashCount = this.isConstrainedDevice ? 55 : 200;
     this.rainSplashPositions = new Float32Array(this.rainSplashCount * 3);
     this.rainSplashSeeds = new Float32Array(this.rainSplashCount);
     for (let i = 0; i < this.rainSplashCount; i += 1) {
@@ -932,7 +947,7 @@ export class CityViewportController {
     this.scene.add(this.rainSplashPoints);
 
     // 3D Volumetric Atmospheric Fog / Drifting Mist Layer (Rain, Thunderstorm, Snow, Aurora, Meteor Shower)
-    this.fogMistCount = this.isConstrainedDevice ? 36 : 64;
+    this.fogMistCount = this.isConstrainedDevice ? 20 : 64;
     this.fogMistPositions = new Float32Array(this.fogMistCount * 3);
     this.fogMistSeeds = new Float32Array(this.fogMistCount * 4);
     for (let i = 0; i < this.fogMistCount; i += 1) {
@@ -1071,8 +1086,12 @@ export class CityViewportController {
 
   private handleVisibilityChange = (): void => {
     this.pageHidden = document.hidden;
-    if (!this.pageHidden) {
+    if (!this.pageHidden && !this.disposed) {
       this.clock.getDelta();
+      this.startLoop();
+    } else if (this.pageHidden) {
+      cancelAnimationFrame(this.frameId);
+      clearTimeout(this.frameId);
     }
   };
 
@@ -1663,12 +1682,12 @@ export class CityViewportController {
     this.sunLight.intensity = theme.sunIntensity;
     this.hemiLight.color.set(theme.hemiSky);
     this.hemiLight.groundColor.set(theme.hemiGround);
-    this.baseHemiIntensity = theme.isNight ? 0.54 : 0.88;
+    this.baseHemiIntensity = theme.isNight ? 0.82 : lightingMode === 'sunset' ? 1.18 : 0.98;
     this.hemiLight.intensity = this.baseHemiIntensity;
     this.rimLight.color.set(theme.accentHex);
-    this.rimLight.intensity = theme.isNight ? (eraId === 'neo_cyber' ? 0.48 : 0.42) : 0.42;
-    this.scene.environmentIntensity = theme.isNight ? 0.28 : lightingMode === 'sunset' ? 0.65 : 0.78;
-    this.renderer.toneMappingExposure = theme.isNight ? 1.02 : lightingMode === 'sunset' ? 1.04 : 1.06;
+    this.rimLight.intensity = theme.isNight ? 0.62 : lightingMode === 'sunset' ? 0.68 : 0.48;
+    this.scene.environmentIntensity = theme.isNight ? 0.48 : lightingMode === 'sunset' ? 0.88 : 0.9;
+    this.renderer.toneMappingExposure = theme.isNight ? 1.14 : lightingMode === 'sunset' ? 1.16 : 1.08;
 
     (this.plateauMesh.material as THREE.MeshStandardMaterial).color.set(theme.terrainColor);
     (this.beachMesh.material as THREE.MeshStandardMaterial).color.setHex(
@@ -1699,6 +1718,9 @@ export class CityViewportController {
     this.rebuildOldEraWildlife();
     this.updateStreetLights();
     this.applyWeather(this.currentWeatherMode);
+    if (this.isConstrainedDevice && !this.isSoftwareGl) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   private updateStreetLights(): void {
@@ -1925,7 +1947,7 @@ export class CityViewportController {
     const roadList = Object.values(this.roadMap);
     if (roadList.length < 2) return;
 
-    const maxCap = this.isConstrainedDevice ? 8 : 14;
+    const maxCap = this.isConstrainedDevice ? 6 : 14;
     const maxCars = Math.min(maxCap, Math.max(3, Math.floor(roadList.length * 0.48)));
     const colors =
       this.currentEra === 'prime_classical'
@@ -2190,7 +2212,7 @@ export class CityViewportController {
       : [0x38bdf8, 0xec4899, 0xa855f7, 0x22c55e, 0xf59e0b, 0xe2e8f0, 0x06b6d4];
     const variants: Array<'stroll' | 'shopper' | 'artisan'> = ['stroll', 'shopper', 'artisan'];
 
-    const maxPedCap = this.isConstrainedDevice ? 18 : 30;
+    const maxPedCap = this.isConstrainedDevice ? 12 : 30;
     const count = Math.min(maxPedCap, Math.max(10, Math.floor(roadList.length * 1.15)));
     for (let i = 0; i < count; i += 1) {
       const startRoad = weightedRoads[(i * 5) % weightedRoads.length];
@@ -2556,32 +2578,46 @@ export class CityViewportController {
   }
 
   private startLoop(): void {
+    cancelAnimationFrame(this.frameId);
+    clearTimeout(this.frameId);
     const tick = () => {
-      if (this.disposed) return;
-
-      if (this.pageHidden) {
-        this.frameId = requestAnimationFrame(tick);
-        return;
-      }
+      if (this.disposed || this.pageHidden) return;
 
       const rawDt = this.clock.getDelta();
       const dt = Math.min(rawDt, 0.05);
       const elapsed = this.clock.elapsedTime;
 
-      // Adaptive resolution governor: if mobile/device sustains < 28fps, gently step DPR down to 1.0
+      // Adaptive resolution governor: gently step DPR down on struggling phones/devices
       if (!this.isSoftwareGl && !this.minDprApplied) {
-        if (rawDt > 0.036 && rawDt < 0.25) {
+        if (rawDt > 0.042 && rawDt < 0.25) {
           this.slowFrameCount += 1;
-          if (this.slowFrameCount > 45 && this.renderer.getPixelRatio() > 1) {
-            this.renderer.setPixelRatio(1);
-            this.renderer.setSize(
-              this.container.clientWidth || window.innerWidth,
-              Math.max(1, this.container.clientHeight || window.innerHeight),
-            );
-            this.minDprApplied = true;
+          if (this.slowFrameCount > 40) {
+            const cur = this.renderer.getPixelRatio();
+            const floorDpr = this.isConstrainedDevice ? 0.85 : 1;
+            const nextDpr = cur > 1 ? 1 : floorDpr;
+            if (nextDpr < cur) {
+              this.renderer.setPixelRatio(nextDpr);
+              this.renderer.setSize(
+                this.container.clientWidth || window.innerWidth,
+                Math.max(1, this.container.clientHeight || window.innerHeight),
+              );
+              this.slowFrameCount = 0;
+              if (nextDpr <= floorDpr) this.minDprApplied = true;
+            } else {
+              this.minDprApplied = true;
+            }
           }
         } else {
           this.slowFrameCount = Math.max(0, this.slowFrameCount - 1);
+        }
+      }
+
+      // On phones, refresh dynamic shadows ~7x/sec instead of 60x/sec for dramatically smoother FPS
+      if (this.isConstrainedDevice && !this.isSoftwareGl && this.renderer.shadowMap.enabled) {
+        this.shadowUpdateAccum += dt;
+        if (this.shadowUpdateAccum >= 0.14) {
+          this.shadowUpdateAccum = 0;
+          this.renderer.shadowMap.needsUpdate = true;
         }
       }
 

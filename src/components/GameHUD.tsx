@@ -482,6 +482,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
               {allAudioOff ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
             </button>
 
+            <PWAInstallButton compact iconOnlyOnMobile label="Install" />
+
             <button
               type="button"
               onClick={onOpenGuide}
@@ -621,8 +623,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({
                   <Trophy className="w-3.5 h-3.5 text-amber-400" />
                   <span>End Credits &amp; Finale</span>
                 </button>
-                <div className="pt-1 flex justify-center">
-                  <PWAInstallButton compact />
+                <div className="pt-1 border-t border-slate-800/80">
+                  <PWAInstallButton fullWidth label="Download / Install App" />
                 </div>
               </div>
             )}
@@ -1170,7 +1172,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({
       {themeMenuOpen && (
         <div className="pointer-events-auto fixed bottom-36 left-1/2 -translate-x-1/2 sm:left-6 sm:translate-x-0 z-50 w-[min(260px,90vw)] bg-[#0c1220] border border-slate-700 rounded-xl shadow-2xl p-2 space-y-1">
           <div className="flex items-center justify-between px-1.5 pb-1 border-b border-slate-800">
-            <span className="text-[11px] font-semibold text-white">Era Color Theme</span>
+            <span className="text-[11px] font-semibold text-white">Building Theme</span>
             <button
               type="button"
               onClick={() => setThemeMenuOpen(false)}

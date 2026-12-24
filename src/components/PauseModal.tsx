@@ -1,5 +1,6 @@
 import React from 'react';
 import { Globe2, Home, Play, Save, Sliders, Trophy } from 'lucide-react';
+import { PWAInstallButton } from '../hooks/usePWA';
 import { AudioSettingsState } from '../types/archiverse';
 
 interface PauseModalProps {
@@ -101,6 +102,8 @@ export const PauseModal: React.FC<PauseModalProps> = ({
             <span>End Credits &amp; Finale</span>
           </button>
 
+          <PWAInstallButton fullWidth label="Download / Install App" />
+
           <button
             type="button"
             onClick={onReturnToTitle}
@@ -111,8 +114,13 @@ export const PauseModal: React.FC<PauseModalProps> = ({
           </button>
         </div>
 
-        <div className="pt-2 border-t border-slate-800/80 text-center text-[11px] text-amber-300/90 font-semibold tracking-wider">
-          Created by EMAN FATIMA &amp; INSHA KHALID
+        <div className="pt-2 border-t border-slate-800/80 text-center space-y-0.5">
+          <div className="text-[11px] text-amber-300/90 font-semibold tracking-wider">
+            Created by EMAN FATIMA &amp; INSHA KHALID
+          </div>
+          <div className="text-[10px] text-slate-400 tracking-wider">
+            © Owner: <span className="text-amber-200 font-semibold">EMAN FATIMA</span> · All Rights Reserved
+          </div>
         </div>
       </div>
     </div>

@@ -228,19 +228,19 @@ export function createProceduralTextures(
     compact,
   );
 
-  // 3. Weathered Natural Limestone / Masonry Texture
+  // 3. Crisp Bright Natural Limestone / Masonry Texture
   const [brickCanvas, brickCtx] = makeCanvas(256, 256);
-  brickCtx.fillStyle = '#cfc3ae';
+  brickCtx.fillStyle = '#ebe5dc';
   brickCtx.fillRect(0, 0, 256, 256);
   for (let y = 0; y < 256; y += 16) {
     const offset = (y / 16) % 2 === 0 ? 0 : 16;
     for (let x = -16; x < 256; x += 32) {
-      const shade = 198 + ((x * 7 + y * 11) % 24);
-      brickCtx.fillStyle = `rgb(${shade}, ${shade - 8}, ${shade - 18})`;
+      const shade = 224 + ((x * 7 + y * 11) % 22);
+      brickCtx.fillStyle = `rgb(${shade}, ${shade - 4}, ${shade - 9})`;
       brickCtx.fillRect(x + offset + 1, y + 1, 30, 14);
-      brickCtx.fillStyle = 'rgba(0,0,0,0.08)';
+      brickCtx.fillStyle = 'rgba(0,0,0,0.06)';
       brickCtx.fillRect(x + offset + 1, y + 13, 30, 2);
-      brickCtx.fillStyle = 'rgba(255,255,255,0.12)';
+      brickCtx.fillStyle = 'rgba(255,255,255,0.16)';
       brickCtx.fillRect(x + offset + 1, y + 1, 30, 1);
     }
   }

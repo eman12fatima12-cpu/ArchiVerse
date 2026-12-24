@@ -430,13 +430,17 @@ export function createBuildingGroup(
     if (isNewEra) {
       // Advanced Tech: Architectural Slate-Ceramic Habitat Pods with Crisp Glowing Window Rows
       const habBodyMat = new THREE.MeshStandardMaterial({
-        color: isNight ? 0x45586e : 0xe4e9ef,
+        color: era.buildingStone
+          ? new THREE.Color(era.buildingStone)
+          : isNight
+            ? 0x4b6487
+            : 0xf1f5f9,
         map: windowTex,
         emissive: isNight ? new THREE.Color(0xffffff) : new THREE.Color(0xfbbf24),
         emissiveMap: isNight ? windowTex : null,
         emissiveIntensity: isNight ? 0.72 : 0.04,
-        roughness: 0.38,
-        metalness: 0.32,
+        roughness: 0.36,
+        metalness: 0.28,
       });
 
       const base = new THREE.Mesh(new THREE.CylinderGeometry(0.86, 0.94, 0.24, 6), stoneMat);
@@ -476,24 +480,27 @@ export function createBuildingGroup(
     }
 
     if (isOldEra) {
-      // Old Era: Mitti ka Ghar (Earthen Mud-Brick Homestead, Courtyard Wall, Wood Rafters & Clay Pots)
+      // Old Era: Traditional Courtyard Homestead tinted gracefully by the active Building Theme
+      const themeStone = new THREE.Color(era.buildingStone || '#e6d3b3');
+      const themeRoof = new THREE.Color(era.buildingRoof || '#b85c38');
       const mudMat = new THREE.MeshStandardMaterial({
-        color: 0xb88456,
+        color: themeStone.clone().lerp(new THREE.Color(0xc99c6e), 0.35),
         map: textures.brickStone,
-        roughness: 0.94,
+        roughness: 0.88,
         metalness: 0.02,
       });
       const darkMudMat = new THREE.MeshStandardMaterial({
-        color: 0x8f613b,
-        roughness: 0.95,
+        color: themeStone.clone().lerp(new THREE.Color(0x8f613b), 0.52),
+        roughness: 0.92,
       });
       const thatchMat = new THREE.MeshStandardMaterial({
-        color: 0x7d643e,
-        roughness: 0.96,
+        color: themeRoof,
+        roughness: 0.8,
+        metalness: 0.06,
       });
       const woodMat = new THREE.MeshStandardMaterial({
-        color: 0x54351e,
-        roughness: 0.88,
+        color: 0x6b4226,
+        roughness: 0.86,
       });
 
       // Earthen ground pad & courtyard compound wall (char-diwari)

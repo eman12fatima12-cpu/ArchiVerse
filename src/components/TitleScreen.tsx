@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { ArrowRight, Globe2, Layers, Smartphone, Sparkles } from 'lucide-react';
 import { ERA_THEMES } from '../data/presets';
-import { PWAInstallButton } from '../hooks/usePWA';
+import { PWAInstallBanner, PWAInstallButton } from '../hooks/usePWA';
 import { WorldRecord } from '../types/archiverse';
 
 interface TitleScreenProps {
@@ -198,6 +198,10 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <span>Create Parallel World</span>
           </button>
         </div>
+
+        <div className="mt-3">
+          <PWAInstallBanner />
+        </div>
       </div>
 
       {/* Control-hint & Creators Footer */}
@@ -208,9 +212,15 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         <span className="sm:hidden">
           Tap Place · Drag Rotate · Pinch Zoom · Smooth Offline Ready
         </span>
-        <span className="text-amber-300/90 font-semibold tracking-wider">
-          Created by EMAN FATIMA &amp; INSHA KHALID
-        </span>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+          <span className="text-amber-300/90 font-semibold tracking-wider">
+            Created by EMAN FATIMA &amp; INSHA KHALID
+          </span>
+          <span className="text-slate-500">·</span>
+          <span className="text-amber-200 font-semibold tracking-wider">
+            © Owner: EMAN FATIMA
+          </span>
+        </div>
       </div>
     </div>
   );

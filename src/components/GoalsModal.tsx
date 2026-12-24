@@ -211,8 +211,13 @@ export const GoalsModal: React.FC<GoalsModalProps> = ({
           </div>
 
           <div className="pt-3 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="text-xs text-amber-300/90 font-semibold tracking-wider">
-              Created by EMAN FATIMA &amp; INSHA KHALID
+            <div className="space-y-0.5 text-center sm:text-left">
+              <div className="text-xs text-amber-300/90 font-semibold tracking-wider">
+                Created by EMAN FATIMA &amp; INSHA KHALID
+              </div>
+              <div className="text-[10px] text-slate-400 tracking-wider">
+                © Owner: <span className="text-amber-200 font-semibold">EMAN FATIMA</span> · All Rights Reserved
+              </div>
             </div>
             <button
               type="button"
